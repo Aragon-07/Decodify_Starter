@@ -82,6 +82,7 @@ export class GameScene extends Phaser.Scene {
   private hintInFlight = false;
   private lastHintAt = 0;
   private autoHintTriggeredForDeath = -1;
+  private prefetchedHint: { text: string; source: 'live' | 'offline' } | null = null;
   private busUnsubs: Array<() => void> = [];
 
   // Boss & Gem Story state (active when level defines a boss.anchor).
@@ -120,6 +121,7 @@ export class GameScene extends Phaser.Scene {
     this.hitstopRemainingMs = 0;
     this.hintInFlight = false;
     this.lastHintAt = 0;
+    this.prefetchedHint = null;
     this.totalLevelCoins = (def.objects ?? []).filter((o) => o.type === 'coin').length;
     this.boss = undefined;
     this.weaponCollected = false;
@@ -184,6 +186,7 @@ export class GameScene extends Phaser.Scene {
     this.bindKeys();
     sound.startLevelMusic(def.id, false);
     this.hydrateNpcsWithAi();
+    this.prefetchAiHint();
 
     if (gameState.deathsOnLevel >= 2 && this.autoHintTriggeredForDeath !== gameState.deathsOnLevel) {
       this.autoHintTriggeredForDeath = gameState.deathsOnLevel;
@@ -1137,10 +1140,26 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private prefetchAiHint(): void {
+    void generateAdaptiveHint(this.levelDef, this.currentTelemetry()).then(({ hint, source }) => {
+      if (this.scene.isActive() && !this.finished) {
+        this.prefetchedHint = { text: hint, source };
+      }
+    });
+  }
+
   private async requestAdaptiveHint(manual: boolean): Promise<void> {
     if (this.finished || this.dying || this.hintInFlight) return;
     const now = this.time.now;
     if (manual && now - this.lastHintAt < 2500) return;
+
+    if (this.prefetchedHint) {
+      const cached = this.prefetchedHint;
+      this.prefetchedHint = null;
+      this.lastHintAt = now;
+      bus.emit('ai:hint', cached);
+      return;
+    }
 
     this.hintInFlight = true;
     this.lastHintAt = now;
