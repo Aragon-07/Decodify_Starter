@@ -23,9 +23,15 @@ export const TEX = {
   spike: 'spike',
   platform: 'platform',
   particle: 'particle',
+  smoke: 'smoke',
+  carBody: 'car-body',
+  carWheel: 'car-wheel',
   tileGrass: 'tile-grass',
   tileDirt: 'tile-dirt',
   tileOneway: 'tile-oneway',
+  tileNeonTop: 'tile-neon-top',
+  tileNeonBody: 'tile-neon-body',
+  tileNeonOneway: 'tile-neon-oneway',
 } as const;
 
 /** The hero sheet is 8 frames of 32×32, laid out left to right. */
@@ -427,12 +433,179 @@ function drawHero(ctx: Ctx): void {
   for (let i = 0; i < HERO_FRAME_COUNT; i++) drawFrame(i);
 }
 
+/* -------------------------------------------------------------- neon & car */
+
+function drawNeonBody(ctx: Ctx): void {
+  ctx.fillStyle = '#181e36';
+  ctx.fillRect(0, 0, 32, 32);
+
+  // subtle cyber steel grid seams
+  ctx.strokeStyle = 'rgba(76, 201, 240, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, 31, 31);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.fillRect(3, 3, 26, 4);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.fillRect(0, 26, 32, 6);
+
+  // girder rivets
+  ctx.fillStyle = 'rgba(130, 175, 255, 0.22)';
+  ctx.fillRect(4, 14, 2, 2);
+  ctx.fillRect(26, 14, 2, 2);
+}
+
+function drawNeonTop(ctx: Ctx): void {
+  drawNeonBody(ctx);
+
+  // dark highway deck cap
+  ctx.fillStyle = '#252c4a';
+  ctx.fillRect(0, 0, 32, 9);
+
+  // bright cyan-neon top rail + magenta accent dashes
+  ctx.fillStyle = '#53f3ff';
+  ctx.fillRect(0, 0, 32, 3);
+  ctx.fillStyle = 'rgba(83, 243, 255, 0.35)';
+  ctx.fillRect(0, 3, 32, 3);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(4, 7, 8, 2);
+  ctx.fillRect(20, 7, 8, 2);
+}
+
+function drawNeonOneway(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.fillStyle = '#1d2444';
+  ctx.fillRect(0, 5, 32, 9);
+  ctx.fillStyle = '#53f3ff';
+  ctx.fillRect(0, 5, 32, 3);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(6, 11, 20, 2);
+}
+
+function drawSmoke(ctx: Ctx): void {
+  const grad = ctx.createRadialGradient(12, 12, 2, 12, 12, 12);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.55, 'rgba(222, 230, 240, 0.72)');
+  grad.addColorStop(1, 'rgba(180, 192, 208, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 24, 24);
+}
+
+function drawCarBody(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 68, 32);
+
+  // rear spoiler
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(4, 9, 8, 3);
+  ctx.fillStyle = '#1b2238';
+  ctx.fillRect(7, 12, 3, 5);
+
+  // aerodynamic roof & cabin
+  ctx.fillStyle = '#1f294a';
+  ctx.beginPath();
+  ctx.moveTo(15, 16);
+  ctx.lineTo(24, 6);
+  ctx.lineTo(43, 6);
+  ctx.lineTo(52, 16);
+  ctx.closePath();
+  ctx.fill();
+
+  // glowing cyan windshield & cabin glass
+  ctx.fillStyle = '#63f5ff';
+  ctx.beginPath();
+  ctx.moveTo(25, 8);
+  ctx.lineTo(41, 8);
+  ctx.lineTo(48, 15);
+  ctx.lineTo(20, 15);
+  ctx.closePath();
+  ctx.fill();
+
+  // windshield specular highlight
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(28, 9, 9, 2);
+
+  // lower cyber chassis
+  ctx.fillStyle = '#2a3761';
+  rounded(ctx, 4, 15, 58, 11, 4);
+  ctx.fill();
+
+  // sleek magenta-to-cyan neon side trim stripe
+  const stripe = ctx.createLinearGradient(6, 20, 60, 20);
+  stripe.addColorStop(0, '#ff2a85');
+  stripe.addColorStop(1, '#53f3ff');
+  ctx.fillStyle = stripe;
+  ctx.fillRect(6, 19, 54, 2.5);
+
+  // glowing headlight & taillight
+  ctx.fillStyle = '#fff5b8';
+  ctx.fillRect(58, 16, 4, 4);
+  ctx.fillStyle = 'rgba(255, 245, 184, 0.45)';
+  ctx.fillRect(62, 15, 6, 6);
+
+  ctx.fillStyle = '#ff3864';
+  ctx.fillRect(4, 16, 4, 4);
+
+  // dark wheel arches
+  ctx.fillStyle = '#0c1020';
+  circle(ctx, 17, 26, 8);
+  ctx.fill();
+  circle(ctx, 49, 26, 8);
+  ctx.fill();
+
+  // crisp chassis outline
+  ctx.strokeStyle = '#7ef2ff';
+  ctx.lineWidth = 1;
+  rounded(ctx, 4.5, 15.5, 57, 10, 4);
+  ctx.stroke();
+}
+
+function drawCarWheel(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 16, 16);
+
+  // rubber tire
+  circle(ctx, 8, 8, 7.2);
+  ctx.fillStyle = '#121624';
+  ctx.fill();
+  ctx.strokeStyle = '#33415c';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // neon rim
+  circle(ctx, 8, 8, 4.2);
+  ctx.fillStyle = '#1f2b48';
+  ctx.fill();
+  ctx.strokeStyle = '#53f3ff';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // visible spokes so rotation is crisp and readable
+  ctx.strokeStyle = '#ff2a85';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(8, 3.8);
+  ctx.lineTo(8, 12.2);
+  ctx.moveTo(3.8, 8);
+  ctx.lineTo(12.2, 8);
+  ctx.stroke();
+
+  // hubcap dot
+  circle(ctx, 8, 8, 1.4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+}
+
 /* ------------------------------------------------------------------- entry */
 
 export function createGameTextures(scene: Phaser.Scene): void {
   makeCanvas(scene, TEX.tileDirt, 32, 32, drawDirt);
   makeCanvas(scene, TEX.tileGrass, 32, 32, drawGrassTop);
   makeCanvas(scene, TEX.tileOneway, 32, 32, drawOneway);
+  makeCanvas(scene, TEX.tileNeonBody, 32, 32, drawNeonBody);
+  makeCanvas(scene, TEX.tileNeonTop, 32, 32, drawNeonTop);
+  makeCanvas(scene, TEX.tileNeonOneway, 32, 32, drawNeonOneway);
+  makeCanvas(scene, TEX.smoke, 24, 24, drawSmoke);
+  makeCanvas(scene, TEX.carBody, 68, 32, drawCarBody);
+  makeCanvas(scene, TEX.carWheel, 16, 16, drawCarWheel);
   makeCanvas(scene, TEX.spike, 32, 32, drawSpike);
   makeCanvas(scene, TEX.spring, 32, 32, drawSpring);
   makeCanvas(scene, TEX.platform, 96, 24, drawPlatform);

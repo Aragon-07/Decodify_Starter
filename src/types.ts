@@ -49,15 +49,20 @@ export interface LevelDef {
   hint?: string;
 }
 
-export type ThemeName = 'meadow' | 'cave' | 'dusk';
+export type ThemeName = 'meadow' | 'cave' | 'dusk' | 'neon';
 
 /** Theme colours + which tile textures to draw. */
 export interface Theme {
   sky: number;
+  skyBottom?: number;
   hillFar: number;
   hillNear: number;
   cloud: number;
   accent: number;
+  style?: 'hills' | 'neon';
+  tileTop?: string;
+  tileBody?: string;
+  tileOneway?: string;
 }
 
 /** Payloads for the global event bus. Add your own events here. */
@@ -82,6 +87,13 @@ export interface GameEvents {
   'player:jumped': { x: number; y: number };
   'player:landed': { x: number; y: number };
   'player:dashed': { x: number; y: number; dir: number };
+  'vehicle:speed': {
+    visible: boolean;
+    speedRatio: number;
+    minJumpRatio: number;
+    canJump: boolean;
+  };
+  'vehicle:banner': { name: string };
 }
 
 /** Result handed to the ResultScene. */

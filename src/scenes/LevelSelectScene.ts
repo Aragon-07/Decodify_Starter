@@ -45,11 +45,18 @@ export class LevelSelectScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    const allWorldLevels = WORLDS.flatMap((w) => w.levels);
+    const completedCount = allWorldLevels.filter((l) => save.isCompleted(l.id)).length;
+    const subtitle =
+      completedCount > 0
+        ? `Progress: ${completedCount} / ${allWorldLevels.length} levels completed`
+        : 'Beat a level to unlock the next one';
+
     this.add
-      .text(GAME.WIDTH / 2, 106, 'Beat a level to unlock the next one', {
+      .text(GAME.WIDTH / 2, 106, subtitle, {
         fontFamily: GAME.FONT,
         fontSize: '16px',
-        color: '#e6f0ff',
+        color: completedCount > 0 ? '#7ef2d0' : '#e6f0ff',
       })
       .setOrigin(0.5);
 
@@ -101,6 +108,7 @@ export class LevelSelectScene extends Phaser.Scene {
 
   private createCard(world: World, level: LevelDef, localIndex: number, y: number): void {
     const unlocked = save.isUnlocked(level.id);
+    const completed = save.isCompleted(level.id);
     const width = 230;
     const height = 168;
     const gap = 34;
@@ -138,12 +146,15 @@ export class LevelSelectScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    const badgeLabel = completed ? 'CLEARED ✓' : unlocked ? 'PLAY' : 'LOCKED';
+    const badgeColor = completed ? '#7ef2d0' : unlocked ? '#ffe9a8' : '#c98a8a';
+
     const badge = this.add
-      .text(0, height / 2 - 26, unlocked ? 'PLAY' : 'LOCKED', {
+      .text(0, height / 2 - 26, badgeLabel, {
         fontFamily: GAME.FONT,
         fontSize: '14px',
         fontStyle: 'bold',
-        color: unlocked ? '#7ef2d0' : '#c98a8a',
+        color: badgeColor,
       })
       .setOrigin(0.5);
 

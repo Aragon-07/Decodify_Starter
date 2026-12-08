@@ -21,12 +21,12 @@ export class Walker extends Enemy {
   }
 
   protected tick(_time: number, _delta: number): void {
-    if (this.body.blocked.left) this.dir = 1;
-    if (this.body.blocked.right) this.dir = -1;
+    if (this.body.blocked.left || this.body.touching.left) this.dir = 1;
+    if (this.body.blocked.right || this.body.touching.right) this.dir = -1;
 
     // Look one body-width ahead, at foot level. No floor there? Turn around.
     const level = (this.scene as GameScene).level;
-    if (level) {
+    if (level && this.body.blocked.down) {
       const aheadX = this.x + this.dir * (this.body.halfWidth + 4);
       const footY = this.body.bottom + 4;
       if (!level.isSolidAt(aheadX, footY)) this.dir *= -1;

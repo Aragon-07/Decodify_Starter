@@ -11,13 +11,22 @@ const RIGHT_KEYS = ['ArrowRight', 'KeyD'];
 const DOWN_KEYS = ['ArrowDown', 'KeyS'];
 const JUMP_KEYS = ['Space', 'KeyZ', 'KeyW', 'ArrowUp'];
 const DASH_KEYS = ['ShiftLeft', 'ShiftRight', 'KeyX'];
+const INTERACT_KEYS = ['KeyE'];
 
-const CAPTURED = new Set([...LEFT_KEYS, ...RIGHT_KEYS, ...DOWN_KEYS, ...JUMP_KEYS, ...DASH_KEYS]);
+const CAPTURED = new Set([
+  ...LEFT_KEYS,
+  ...RIGHT_KEYS,
+  ...DOWN_KEYS,
+  ...JUMP_KEYS,
+  ...DASH_KEYS,
+  ...INTERACT_KEYS,
+]);
 
 class InputManager {
   private held = new Set<string>();
   private jumpQueued = false;
   private dashQueued = false;
+  private interactQueued = false;
   private touch = { left: false, right: false, jump: false, dash: false };
 
   constructor() {
@@ -34,6 +43,7 @@ class InputManager {
       this.held.add(event.code);
       if (JUMP_KEYS.includes(event.code)) this.jumpQueued = true;
       if (DASH_KEYS.includes(event.code)) this.dashQueued = true;
+      if (INTERACT_KEYS.includes(event.code)) this.interactQueued = true;
     }
   };
 
@@ -85,6 +95,15 @@ class InputManager {
     return true;
   }
 
+  /**
+   * Returns true exactly once per interact press (E — board/exit vehicle).
+   */
+  consumeInteract(): boolean {
+    if (!this.interactQueued) return false;
+    this.interactQueued = false;
+    return true;
+  }
+
   /** Called by on-screen touch buttons. */
   setTouch(action: 'left' | 'right' | 'jump' | 'dash', down: boolean): void {
     this.touch[action] = down;
@@ -96,6 +115,7 @@ class InputManager {
   clearTransient(): void {
     this.jumpQueued = false;
     this.dashQueued = false;
+    this.interactQueued = false;
   }
 
   destroy(): void {

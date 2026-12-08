@@ -3,6 +3,7 @@ import { Coin } from '@/entities/Coin';
 import { Goal } from '@/entities/Goal';
 import { MovingPlatform } from '@/entities/MovingPlatform';
 import { Npc } from '@/entities/Npc';
+import { VehicleCar } from '@/entities/VehicleCar';
 import { Walker } from '@/entities/enemies/Walker';
 
 /**
@@ -44,6 +45,8 @@ registerEntity('npc.keeper', (scene, spec) => {
     texture: typeof spec.texture === 'string' ? spec.texture : undefined,
   });
 });
+
+registerEntity('vehicle.car', (scene, spec) => new VehicleCar(scene, spec.x, spec.y));
 
 /* ------------------------------------------------- PARTICIPANT ZONE ___ */
 

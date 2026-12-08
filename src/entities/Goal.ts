@@ -18,10 +18,11 @@ export class Goal extends Phaser.Physics.Arcade.Image {
     scene.add.existing(this);
     scene.physics.add.existing(this, true);
 
-    // Generous trigger zone across the full flag width and upward jump clearance.
-    const hitW = Math.max(48, this.width + 16);
-    const hitH = Math.max(88, this.height + 56);
-    this.body.setSize(hitW, hitH);
+    // Generous trigger zone across the full flag width and upward jump clearance,
+    // anchored flush to the floor (`center = false` keeps offset relative to top-left).
+    const hitW = Math.max(56, this.width + 24);
+    const hitH = Math.max(160, this.height + 64);
+    this.body.setSize(hitW, hitH, false);
     this.body.setOffset((this.width - hitW) / 2, this.height - hitH);
 
     scene.tweens.add({

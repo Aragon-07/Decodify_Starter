@@ -103,16 +103,53 @@ export class ResultScene extends Phaser.Scene {
         () => this.startNext(next.id),
         () => this.retry(),
       );
-    } else {
-      const primaryAction = () => (complete ? this.toSelect() : this.retry());
+    } else if (complete) {
+      const comingSoonNotice = this.add
+        .text(GAME.WIDTH / 2, 342, '', {
+          fontFamily: GAME.MONO,
+          fontSize: '13px',
+          color: '#7ef2d0',
+        })
+        .setOrigin(0.5)
+        .setDepth(DEPTH.overlay);
+
+      const nextComingSoon = () => {
+        comingSoonNotice.setText('Next level is coming soon! Returning to Level Select...');
+        this.time.delayedCall(650, () => this.toSelect());
+      };
+
       this.buttons.push(
-        new Button(this, GAME.WIDTH / 2, 392, complete ? 'Back to level select' : 'Try again', {
-          primary: !complete,
-          onClick: primaryAction,
+        new Button(this, GAME.WIDTH / 2, 378, 'Next Level (Coming Soon)', {
+          height: 42,
+          primary: true,
+          onClick: nextComingSoon,
+        }),
+        new Button(this, GAME.WIDTH / 2, 428, 'Retry this level', {
+          height: 42,
+          onClick: () => this.retry(),
+        }),
+        new Button(this, GAME.WIDTH / 2, 478, 'Level select', {
+          height: 42,
+          onClick: () => this.toSelect(),
+        }),
+      );
+      this.actions.push(
+        nextComingSoon,
+        () => this.retry(),
+        () => this.toSelect(),
+      );
+    } else {
+      this.buttons.push(
+        new Button(this, GAME.WIDTH / 2, 392, 'Try again', {
+          primary: true,
+          onClick: () => this.retry(),
         }),
         new Button(this, GAME.WIDTH / 2, 452, 'Level select', { onClick: () => this.toSelect() }),
       );
-      this.actions.push(primaryAction, () => this.toSelect());
+      this.actions.push(
+        () => this.retry(),
+        () => this.toSelect(),
+      );
     }
 
     this.buttons.forEach((btn, i) => btn.on('pointerover', () => this.select(i)));
@@ -121,7 +158,7 @@ export class ResultScene extends Phaser.Scene {
     this.add
       .text(
         GAME.WIDTH / 2,
-        GAME.HEIGHT - 26,
+        GAME.HEIGHT - 20,
         '↑ ↓ ← →  select      ENTER  confirm      R  retry      ESC  level select',
         { fontFamily: GAME.MONO, fontSize: '12px', color: '#c9d6e8' },
       )

@@ -17,6 +17,10 @@ class SoundManager {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private isMuted = false;
+  private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private musicLevelId: string | null = null;
+  private musicTurbo = false;
+  private musicStep = 0;
 
   constructor() {
     this.isMuted = this.loadMutePref();
@@ -47,6 +51,94 @@ class SoundManager {
   toggleMute(): boolean {
     this.setMuted(!this.isMuted);
     return this.isMuted;
+  }
+
+  /* --------------------------------------------------------------- Music */
+
+  startLevelMusic(levelId: string, turbo = false): void {
+    this.stopMusic();
+    if (levelId !== '1-3' || typeof window === 'undefined') return;
+
+    this.musicLevelId = levelId;
+    this.musicTurbo = turbo;
+    this.musicStep = 0;
+
+    const stepMs = turbo ? 130 : 155;
+    this.musicTimer = setInterval(() => this.tickFunnyLevel3Music(), stepMs);
+  }
+
+  setMusicTurbo(turbo: boolean): void {
+    if (this.musicTurbo === turbo) return;
+    this.musicTurbo = turbo;
+    if (this.musicLevelId === '1-3' && this.musicTimer !== null) {
+      clearInterval(this.musicTimer);
+      const stepMs = turbo ? 130 : 155;
+      this.musicTimer = setInterval(() => this.tickFunnyLevel3Music(), stepMs);
+    }
+  }
+
+  stopMusic(): void {
+    if (this.musicTimer !== null) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+    this.musicLevelId = null;
+  }
+
+  private tickFunnyLevel3Music(): void {
+    if (this.isMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const step = this.musicStep % 32;
+    this.musicStep += 1;
+
+    // Quirky, bouncy Dhaka-roadster synthwave/cartoon groove:
+    // oom-pah bouncy bass + cheeky staccato melody + upbeat hi-hat tick
+    const bassPattern = [
+      130.81, 0, 196.0, 0, 146.83, 0, 196.0, 0,
+      164.81, 0, 196.0, 0, 174.61, 0, 196.0, 146.83,
+      130.81, 0, 196.0, 0, 155.56, 0, 196.0, 0,
+      146.83, 0, 174.61, 0, 196.0, 220.0, 246.94, 196.0,
+    ];
+    const leadPattern = [
+      523.25, 0, 659.25, 622.25, 659.25, 0, 783.99, 0,
+      587.33, 659.25, 523.25, 0, 440.0, 0, 392.0, 0,
+      523.25, 0, 659.25, 783.99, 880.0, 0, 783.99, 659.25,
+      587.33, 659.25, 587.33, 523.25, 440.0, 523.25, 587.33, 0,
+    ];
+
+    const bass = bassPattern[step] ?? 0;
+    if (bass > 0) {
+      this.tone(ctx, {
+        type: 'triangle',
+        startFreq: bass,
+        endFreq: bass * 0.96,
+        duration: 0.11,
+        gain: 0.05,
+        now,
+      });
+    }
+
+    const lead = leadPattern[step] ?? 0;
+    if (lead > 0) {
+      // Every 8th accent gets a cheeky pitch bend slide!
+      const bend = step % 8 === 6 ? lead * 1.12 : lead;
+      this.tone(ctx, {
+        type: this.musicTurbo ? 'square' : 'triangle',
+        startFreq: lead,
+        endFreq: bend,
+        duration: 0.085,
+        gain: this.musicTurbo ? 0.032 : 0.04,
+        now,
+      });
+    }
+
+    // Light off-beat hi-hat tick for comedic bounce
+    if (step % 2 === 1) {
+      this.noise(ctx, { duration: 0.025, gain: 0.014, filterFreq: 4200, now });
+    }
   }
 
   /* --------------------------------------------------------------- SFX */
@@ -183,6 +275,127 @@ class SoundManager {
         now: now + i * 0.04,
       });
     });
+  }
+
+  carBoard(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Comical cartoon double-honk ("HONK-HONK!") + cheerful chirp
+    for (const offset of [0, 0.13]) {
+      this.tone(ctx, {
+        type: 'sawtooth',
+        startFreq: 392,
+        endFreq: 382,
+        duration: 0.09,
+        gain: 0.075,
+        now: now + offset,
+      });
+      this.tone(ctx, {
+        type: 'square',
+        startFreq: 416,
+        endFreq: 404,
+        duration: 0.09,
+        gain: 0.055,
+        now: now + offset,
+      });
+    }
+    this.tone(ctx, {
+      type: 'triangle',
+      startFreq: 523.25,
+      endFreq: 783.99,
+      duration: 0.09,
+      gain: 0.09,
+      now: now + 0.25,
+    });
+  }
+
+  carFlip(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Playful kid-style cartoon slide-whistle ("WHEEEE-BOING!") with vibrato wobble
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const env = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(1280, now + 0.26);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.44);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(18, now);
+    lfoGain.gain.setValueAtTime(48, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.14, now + 0.025);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+
+    osc.connect(env);
+    env.connect(ctx.destination);
+    lfo.start(now);
+    osc.start(now);
+    lfo.stop(now + 0.47);
+    osc.stop(now + 0.47);
+
+    // Cheeky pop at the peak of the flip
+    this.tone(ctx, {
+      type: 'triangle',
+      startFreq: 980,
+      endFreq: 1480,
+      duration: 0.065,
+      gain: 0.09,
+      now: now + 0.24,
+    });
+  }
+
+  carJump(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Deep engine rev + pneumatic turbo boost whoosh
+    this.tone(ctx, { type: 'sawtooth', startFreq: 88, endFreq: 250, duration: 0.22, gain: 0.14, now });
+    this.tone(ctx, {
+      type: 'triangle',
+      startFreq: 165,
+      endFreq: 440,
+      duration: 0.24,
+      gain: 0.11,
+      now: now + 0.02,
+    });
+    this.noise(ctx, { duration: 0.22, gain: 0.12, filterFreq: 750, now });
+  }
+
+  carLand(impactSpeed = 500): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const scale = Math.min(1.35, Math.max(0.7, impactSpeed / 650));
+
+    // Heavy suspension thud + low-end drop rumble
+    this.tone(ctx, {
+      type: 'sine',
+      startFreq: 84,
+      endFreq: 28,
+      duration: 0.18,
+      gain: 0.18 * scale,
+      now,
+    });
+    this.tone(ctx, {
+      type: 'triangle',
+      startFreq: 150,
+      endFreq: 58,
+      duration: 0.11,
+      gain: 0.12 * scale,
+      now,
+    });
+    this.noise(ctx, { duration: 0.14, gain: 0.11 * scale, filterFreq: 380, now });
   }
 
   /* ----------------------------------------------------------- internals */

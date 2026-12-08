@@ -12,6 +12,7 @@ import type { MovingPlatform } from '@/entities/MovingPlatform';
 import type { Npc } from '@/entities/Npc';
 import type { Player } from '@/entities/Player';
 import type { Spring } from '@/entities/Spring';
+import type { VehicleCar } from '@/entities/VehicleCar';
 import { getLevel, nextLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
 import { input } from '@/systems/InputManager';
@@ -20,6 +21,7 @@ import { save } from '@/systems/SaveManager';
 import { sound } from '@/systems/SoundManager';
 import { TuningPanel } from '@/ui/TuningPanel';
 import { computePlatformCarry, isStomp } from '@/utils/physics';
+import { canCarRamEnemy } from '@/utils/vehicle';
 import type { LevelDef, RunResult } from '@/types';
 
 export interface WorldGroups {
@@ -29,6 +31,7 @@ export interface WorldGroups {
   springs: Phaser.Physics.Arcade.StaticGroup;
   hazards: Phaser.Physics.Arcade.StaticGroup;
   platforms: Phaser.Physics.Arcade.Group;
+  vehicles: Phaser.Physics.Arcade.Group;
 }
 
 interface GameSceneData {
@@ -55,6 +58,8 @@ export class GameScene extends Phaser.Scene {
   private platformPrev = new Map<MovingPlatform, { x: number; y: number }>();
   /** Platform the player was standing on last frame, to avoid downward-motion jitter. */
   private ridingPlatform: MovingPlatform | null = null;
+  /** Currently driven vehicle, or null when on foot. */
+  private activeCar: VehicleCar | null = null;
   /** Remaining hitstop duration in ms while physics is briefly paused. */
   private hitstopRemainingMs = 0;
   /** Timestamp (scene time ms) until which one-way platform collision is disabled. */
@@ -78,6 +83,7 @@ export class GameScene extends Phaser.Scene {
     this.dying = false;
     this.platformPrev.clear();
     this.ridingPlatform = null;
+    this.activeCar = null;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
     this.physics.world?.resume();
@@ -96,6 +102,7 @@ export class GameScene extends Phaser.Scene {
       springs: this.physics.add.staticGroup(),
       hazards: this.physics.add.staticGroup(),
       platforms: this.physics.add.group({ allowGravity: false }),
+      vehicles: this.physics.add.group(),
     };
 
     this.level = new LevelManager(this, def);
@@ -119,8 +126,10 @@ export class GameScene extends Phaser.Scene {
       coins: gameState.coins,
       score: gameState.score,
     });
+    bus.emit('vehicle:speed', { visible: false, speedRatio: 0, minJumpRatio: 0, canJump: false });
 
     this.bindKeys();
+    sound.startLevelMusic(def.id, false);
 
     this.busUnsubs.push(
       bus.on('player:jumped', ({ x, y }) => this.dustBurst(x, y, 5)),
@@ -132,6 +141,7 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.events.once('shutdown', () => {
+      sound.stopMusic();
       this.busUnsubs.forEach((off) => off());
       this.busUnsubs = [];
       this.hitstopRemainingMs = 0;
@@ -155,22 +165,38 @@ export class GameScene extends Phaser.Scene {
       this.physics.world?.resume();
     }
 
-    if (input.down && this.player.body.blocked.down) {
+    if (input.consumeInteract()) {
+      this.handleInteract();
+    }
+
+    const activeRider = this.activeCar ?? this.player;
+    if (input.down && activeRider.body.blocked.down) {
       this.dropThroughUntil = time + 180;
     }
 
-    // Carry platform riders before player.update so downward platforms keep
-    // grounded state, coyote time, and run/idle animation stable.
+    // Carry platform riders before movement update so downward platforms keep
+    // grounded state, coyote time, and animations stable.
     this.carryRiders();
-    this.player.update(time, delta);
 
-    if (this.player.body.left < 0) {
-      this.player.x += -this.player.body.left;
-      this.player.body.x = 0;
-      if (this.player.body.velocity.x < 0) this.player.body.setVelocityX(0);
+    if (this.activeCar) {
+      this.activeCar.drive(delta);
+      this.clampLeftBoundary(this.activeCar);
+      this.player.setPosition(this.activeCar.x, this.activeCar.y - 4);
+      if (this.activeCar.y > this.level.heightPx + 120) this.killPlayer();
+    } else {
+      this.player.update(time, delta);
+      this.clampLeftBoundary(this.player);
+      if (this.player.y > this.level.heightPx + 120) this.killPlayer();
     }
 
-    if (this.player.y > this.level.heightPx + 120) this.killPlayer();
+    // Step parked cars so they coast smoothly and never get permanently lost in pits.
+    for (const child of this.groups.vehicles.getChildren()) {
+      const car = child as VehicleCar;
+      if (car === this.activeCar) continue;
+      car.idleStep(delta);
+      this.clampLeftBoundary(car);
+      if (car.y > this.level.heightPx + 120) car.resetToSpawn();
+    }
   }
 
   /* ------------------------------------------------------------- setup */
@@ -229,9 +255,46 @@ export class GameScene extends Phaser.Scene {
       (object as Npc).talk(this.time.now);
     });
 
+    this.physics.add.collider(this.groups.vehicles, this.level.solids);
+    this.physics.add.collider(
+      this.groups.vehicles,
+      this.level.oneways,
+      undefined,
+      () => this.time.now >= this.dropThroughUntil,
+    );
+    this.physics.add.collider(this.groups.vehicles, this.groups.platforms);
+
+    this.physics.add.overlap(this.player, this.groups.vehicles, (_p, object) => {
+      this.handleVehicleTouch(object as VehicleCar);
+    });
+
+    this.physics.add.overlap(this.groups.vehicles, this.groups.coins, (v, object) => {
+      if ((v as VehicleCar).mounted) this.handleCoin(object as Coin);
+    });
+
+    this.physics.add.overlap(this.groups.vehicles, this.groups.enemies, (v, object) => {
+      const car = v as VehicleCar;
+      if (car.mounted) this.handleVehicleEnemy(car, object as Enemy);
+    });
+
+    this.physics.add.overlap(this.groups.vehicles, this.groups.hazards, (v, object) => {
+      const car = v as VehicleCar;
+      if (!car.mounted) return;
+      const sprite = object as { x?: number };
+      this.handleVehicleDamage(car, sprite.x ?? car.x);
+    });
+
+    this.physics.add.overlap(this.groups.vehicles, this.groups.springs, (v, object) => {
+      const car = v as VehicleCar;
+      if (car.mounted) this.handleVehicleSpring(car, object as Spring);
+    });
+
     if (this.level.goal) {
       this.physics.add.overlap(this.player, this.level.goal, () => {
         this.completeLevel();
+      });
+      this.physics.add.overlap(this.groups.vehicles, this.level.goal, (v) => {
+        if ((v as VehicleCar).mounted) this.completeLevel();
       });
     }
   }
@@ -291,6 +354,7 @@ export class GameScene extends Phaser.Scene {
     sound.hurt();
     this.burst(player.x, player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
+    this.resetAllCars();
     if (!gameState.loseLife()) {
       this.gameOver();
     } else {
@@ -304,10 +368,148 @@ export class GameScene extends Phaser.Scene {
     sound.hurt();
     this.burst(this.player.x, this.player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
+    this.resetAllCars();
     if (!gameState.loseLife()) {
       this.gameOver();
     } else {
       this.triggerHitstop(50);
+    }
+  }
+
+  private handleVehicleTouch(car: VehicleCar): void {
+    if (this.activeCar || this.dying || this.finished) return;
+    if (car.mountState.tryAutoMount(true)) {
+      this.mountCar(car);
+    }
+  }
+
+  private handleInteract(): void {
+    if (this.dying || this.finished) return;
+
+    if (this.activeCar) {
+      this.activeCar.mountState.toggle(true);
+      this.dismountCar(true);
+      return;
+    }
+
+    for (const child of this.groups.vehicles.getChildren()) {
+      const car = child as VehicleCar;
+      const dist = Math.hypot(this.player.x - car.x, this.player.y - car.y);
+      if (dist <= 64 && car.mountState.toggle(true) === 'mounted') {
+        this.mountCar(car);
+        return;
+      }
+    }
+  }
+
+  private mountCar(car: VehicleCar): void {
+    this.activeCar = car;
+    this.player.setVisible(false);
+    this.player.body.setVelocity(0, 0);
+    this.player.body.enable = false;
+    this.player.setPosition(car.x, car.y - 4);
+    this.cameras.main.startFollow(car, true, 0.14, 0.14);
+    car.emitSpeedHud(true);
+    bus.emit('vehicle:banner', { name: 'GULISTAN ER ROADSTAR' });
+    sound.setMusicTurbo(true);
+    sound.carBoard();
+  }
+
+  private dismountCar(hopOut: boolean): void {
+    const car = this.activeCar;
+    if (!car) return;
+    this.activeCar = null;
+    sound.setMusicTurbo(false);
+    bus.emit('vehicle:speed', { visible: false, speedRatio: 0, minJumpRatio: 0, canJump: false });
+
+    this.player.body.enable = true;
+    this.player.setVisible(true);
+    this.player.body.reset(car.x, car.body.top - 16);
+    if (hopOut) {
+      this.player.body.setVelocity(car.body.velocity.x * 0.25, -180);
+      sound.carBoard();
+    }
+    this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
+  }
+
+  private handleVehicleEnemy(car: VehicleCar, enemy: Enemy): void {
+    if (!enemy.alive) return;
+
+    const effectiveVy = Math.max(car.body.velocity.y, car.recentFallVelocity);
+    const stomping =
+      isStomp({
+        playerVy: effectiveVy,
+        playerBottom: car.body.bottom,
+        playerPrevBottom: car.body.prev.y + car.body.height,
+        enemyTop: enemy.body.top,
+        enemyPrevTop: enemy.body.prev.y,
+        enemyHeight: enemy.body.height,
+      }) ||
+      (effectiveVy > 60 && car.body.bottom <= enemy.body.top + 22);
+
+    const ramming = canCarRamEnemy(car.body.velocity.x);
+
+    if (stomping || ramming) {
+      enemy.kill();
+      if (stomping) car.bounce();
+      gameState.addScore(enemy.points);
+      sound.stomp();
+      this.spawnComicPop(enemy.x, enemy.y - 16, stomping ? 'SQUISH!' : 'BEEP BEEP!');
+      this.burst(enemy.x, enemy.y, 0x9a6cff, 10);
+      this.cameras.main.shake(80, 0.004);
+      this.triggerHitstop(45);
+      return;
+    }
+
+    this.handleVehicleDamage(car, enemy.x);
+  }
+
+  private handleVehicleDamage(car: VehicleCar, fromX: number): void {
+    if (this.dying || this.finished) return;
+    if (this.player.isInvulnerable(this.time.now)) return;
+
+    const hitX = car.x;
+    const hitY = car.y;
+    const spawnX = car.spawnX;
+    const spawnY = car.spawnY;
+
+    this.dismountCar(false);
+    this.resetAllCars();
+    // Place player cleanly beside the reset car so they are never stranded on a high cliff.
+    this.player.body.reset(spawnX - 24, spawnY - 8);
+    if (!this.player.hurt(fromX, this.time.now)) return;
+
+    sound.hurt();
+    this.burst(hitX, hitY, 0xff6b6b, 10);
+    this.cameras.main.shake(120, 0.007);
+    if (!gameState.loseLife()) {
+      this.gameOver();
+    } else {
+      this.triggerHitstop(50);
+    }
+  }
+
+  private handleVehicleSpring(car: VehicleCar, spring: Spring): void {
+    if (car.body.velocity.y < -50 || !spring.canTrigger()) return;
+    if (TUNING.springVelocity <= 0) return;
+    spring.trigger();
+    const boost = input.jumpHeld ? TUNING.springVelocity * 1.18 : TUNING.springVelocity;
+    car.springBounce(boost);
+    sound.spring();
+    this.burst(spring.x, spring.y - 8, 0xff8ba5, 9);
+  }
+
+  private resetAllCars(): void {
+    for (const child of this.groups.vehicles.getChildren()) {
+      (child as VehicleCar).resetToSpawn();
+    }
+  }
+
+  private clampLeftBoundary(actor: { x: number; body: Phaser.Physics.Arcade.Body }): void {
+    if (actor.body.left < 0) {
+      actor.x += -actor.body.left;
+      actor.body.x = 0;
+      if (actor.body.velocity.x < 0) actor.body.setVelocityX(0);
     }
   }
 
@@ -327,10 +529,17 @@ export class GameScene extends Phaser.Scene {
 
   private killPlayer(): void {
     if (this.dying || this.finished) return;
+    if (this.activeCar) {
+      const car = this.activeCar;
+      this.dismountCar(false);
+      car.body.setVelocity(0, 0);
+      car.body.enable = false;
+    }
     this.dying = true;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
     this.physics.world?.resume();
+    sound.stopMusic();
 
     this.player.kill();
     sound.hurt();
@@ -365,10 +574,15 @@ export class GameScene extends Phaser.Scene {
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
     this.physics.world?.resume();
+    sound.stopMusic();
     sound.goal();
 
     this.player.body.setVelocity(0, 0);
     this.player.body.enable = false;
+    if (this.activeCar) {
+      this.activeCar.body.setVelocity(0, 0);
+      this.activeCar.body.enable = false;
+    }
 
     save.recordBest(this.levelDef.id, {
       coins: gameState.levelCoins,
@@ -424,7 +638,8 @@ export class GameScene extends Phaser.Scene {
    * by the difference.
    */
   private carryRiders(): void {
-    const body = this.player.body;
+    const rider = this.activeCar ?? this.player;
+    const body = rider.body;
     const seen = new Set<MovingPlatform>();
     let nextRiding: MovingPlatform | null = null;
 
@@ -458,8 +673,8 @@ export class GameScene extends Phaser.Scene {
       if (!carry.riding) continue;
 
       nextRiding = platform;
-      this.player.x += carry.carryX;
-      this.player.y += carry.carryY;
+      rider.x += carry.carryX;
+      rider.y += carry.carryY;
       body.x += carry.carryX;
       body.y += carry.carryY;
 
@@ -482,6 +697,29 @@ export class GameScene extends Phaser.Scene {
     if (this.finished || this.dying || !this.physics.world) return;
     this.hitstopRemainingMs = durationMs;
     this.physics.world.pause();
+  }
+
+  private spawnComicPop(x: number, y: number, text: string): void {
+    const pop = this.add
+      .text(x, y, text, {
+        fontFamily: GAME.FONT,
+        fontSize: '14px',
+        fontStyle: 'bold',
+        color: '#53f3ff',
+        stroke: '#090d22',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(DEPTH.effects + 2);
+
+    this.tweens.add({
+      targets: pop,
+      y: y - 28,
+      alpha: 0,
+      duration: 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => pop.destroy(),
+    });
   }
 
   private dustBurst(x: number, y: number, quantity: number): void {

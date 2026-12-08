@@ -76,4 +76,23 @@ describe('SaveManager', () => {
     expect(second.isUnlocked('1-2')).toBe(true);
     expect(second.isUnlocked('1-3')).toBe(true);
   });
+
+  it('records and persists completed levels and clears them on reset', () => {
+    const storage = memoryStorage();
+    const first = new SaveManager(storage);
+    expect(first.isCompleted('1-1')).toBe(false);
+    expect(first.completedCount()).toBe(0);
+
+    first.recordBest('1-1', { coins: 7, score: 370 });
+    expect(first.isCompleted('1-1')).toBe(true);
+    expect(first.completedCount()).toBe(1);
+
+    const second = new SaveManager(storage);
+    expect(second.isCompleted('1-1')).toBe(true);
+    expect(second.completedCount()).toBe(1);
+
+    second.reset();
+    expect(second.isCompleted('1-1')).toBe(false);
+    expect(second.completedCount()).toBe(0);
+  });
 });

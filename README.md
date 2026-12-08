@@ -25,6 +25,9 @@ The game must remain named **Decodify** across the title screen, browser tab (`i
 | :--- | :--- |
 | Move | `A` / `D` or Left / Right |
 | Jump | `Space`, `W`, `Z`, or Up |
+| Phase Dash | `Shift` or `X` |
+| Board / exit vehicle | `E` (or touch parked car) |
+| Mute / unmute SFX | `M` |
 | Pause | `Esc` or `P` |
 | Restart level | `R` |
 | Unlock all levels (Level Select) | `U` |

@@ -16,6 +16,8 @@ export interface SaveData {
   version: 1;
   /** Level ids the player may enter. */
   unlocked: string[];
+  /** Level ids the player has completed. */
+  completed: string[];
   /** Personal bests per level id. */
   best: Record<string, BestEntry>;
 }
@@ -23,7 +25,7 @@ export interface SaveData {
 const DEFAULT_UNLOCKED = ['1-1'];
 
 function defaultSave(): SaveData {
-  return { version: 1, unlocked: [...DEFAULT_UNLOCKED], best: {} };
+  return { version: 1, unlocked: [...DEFAULT_UNLOCKED], completed: [], best: {} };
 }
 
 function detectStorage(): StorageLike | null {
@@ -62,13 +64,18 @@ export class SaveManager {
 
   private migrate(raw: Partial<SaveData>): SaveData {
     if (raw.version !== 1) return defaultSave();
+    const best = raw.best && typeof raw.best === 'object' ? raw.best : {};
+    const completed = Array.isArray(raw.completed)
+      ? [...new Set(raw.completed.filter((id): id is string => typeof id === 'string'))]
+      : Object.keys(best);
     return {
       version: 1,
       unlocked:
         Array.isArray(raw.unlocked) && raw.unlocked.length > 0
           ? [...new Set([...DEFAULT_UNLOCKED, ...raw.unlocked])]
           : [...DEFAULT_UNLOCKED],
-      best: raw.best && typeof raw.best === 'object' ? raw.best : {},
+      completed,
+      best,
     };
   }
 
@@ -85,12 +92,21 @@ export class SaveManager {
     return {
       version: this.data.version,
       unlocked: [...this.data.unlocked],
+      completed: [...this.data.completed],
       best: { ...this.data.best },
     };
   }
 
   isUnlocked(levelId: string): boolean {
     return this.data.unlocked.includes(levelId);
+  }
+
+  isCompleted(levelId: string): boolean {
+    return this.data.completed.includes(levelId);
+  }
+
+  completedCount(): number {
+    return this.data.completed.length;
   }
 
   unlock(levelId: string): void {
@@ -121,6 +137,12 @@ export class SaveManager {
       coins: Math.max(previous?.coins ?? 0, entry.coins),
       score: Math.max(previous?.score ?? 0, entry.score),
     };
+    if (!this.data.unlocked.includes(levelId)) {
+      this.data.unlocked.push(levelId);
+    }
+    if (!this.data.completed.includes(levelId)) {
+      this.data.completed.push(levelId);
+    }
     this.persist();
   }
 

@@ -19,6 +19,13 @@ export class HudScene extends Phaser.Scene {
   private livesText!: Phaser.GameObjects.Text;
   private dashLabel!: Phaser.GameObjects.Text;
   private dashFill!: Phaser.GameObjects.Rectangle;
+  private speedLabel!: Phaser.GameObjects.Text;
+  private speedBg!: Phaser.GameObjects.Rectangle;
+  private speedFill!: Phaser.GameObjects.Rectangle;
+  private speedMarker!: Phaser.GameObjects.Rectangle;
+  private vehicleBanner!: Phaser.GameObjects.Container;
+  private vehicleBannerText!: Phaser.GameObjects.Text;
+  private vehicleBannerTimer?: Phaser.Time.TimerEvent;
   private muteText!: Phaser.GameObjects.Text;
   private toast!: Phaser.GameObjects.Text;
   private touch?: TouchControls;
@@ -78,6 +85,33 @@ export class HudScene extends Phaser.Scene {
       .setDepth(DEPTH.hud)
       .setShadow(0, 2, '#00000088', 3);
 
+    this.speedLabel = this.add
+      .text(610, 17, 'SPEED', { fontFamily: GAME.MONO, fontSize: '11px', color: '#f59e0b' })
+      .setOrigin(0, 0.5)
+      .setDepth(DEPTH.hud)
+      .setVisible(false);
+
+    this.speedBg = this.add
+      .rectangle(610, 33, 110, 8, 0x1e293b, 0.95)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud)
+      .setVisible(false);
+
+    this.speedFill = this.add
+      .rectangle(610, 33, 0, 8, 0xf59e0b, 1)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1)
+      .setVisible(false);
+
+    this.speedMarker = this.add
+      .rectangle(655, 33, 2, 12, 0xffffff, 0.95)
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 2)
+      .setVisible(false);
+
     this.livesText = this.add
       .text(GAME.WIDTH - 96, 27, '', { fontFamily: GAME.FONT, fontSize: '20px', color: '#ff8ba5' })
       .setOrigin(1, 0.5)
@@ -120,8 +154,34 @@ export class HudScene extends Phaser.Scene {
       .setDepth(DEPTH.hud)
       .setAlpha(0);
 
+    const bannerBg = this.add
+      .rectangle(0, 0, 340, 36, 0x090d22, 0.92)
+      .setOrigin(0.5)
+      .setStrokeStyle(2, 0xff2a85, 0.95);
+
+    const bannerAccent = this.add
+      .rectangle(0, 16, 316, 2, 0x53f3ff, 0.9)
+      .setOrigin(0.5);
+
+    this.vehicleBannerText = this.add
+      .text(0, -1, 'GULISTAN ER ROADSTAR', {
+        fontFamily: GAME.MONO,
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        letterSpacing: 3,
+      })
+      .setOrigin(0.5);
+
+    this.vehicleBanner = this.add
+      .container(GAME.WIDTH / 2, 82, [bannerBg, bannerAccent, this.vehicleBannerText])
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 2)
+      .setAlpha(0);
+
     this.refreshStats();
     this.refreshDash({ ready: true, dashing: false, charge: 1 });
+    this.refreshSpeed({ visible: false, speedRatio: 0, minJumpRatio: 0, canJump: false });
     this.refreshMute(sound.muted);
 
     this.unsubscribers.push(
@@ -129,6 +189,8 @@ export class HudScene extends Phaser.Scene {
       bus.on('score:changed', () => this.refreshStats()),
       bus.on('lives:changed', () => this.refreshStats()),
       bus.on('dash:changed', (state) => this.refreshDash(state)),
+      bus.on('vehicle:speed', (state) => this.refreshSpeed(state)),
+      bus.on('vehicle:banner', ({ name }) => this.showVehicleBanner(name)),
       bus.on('audio:muted', ({ muted }) => this.refreshMute(muted)),
       bus.on('toast', ({ text }) => this.showToast(text)),
     );
@@ -169,6 +231,57 @@ export class HudScene extends Phaser.Scene {
       this.dashFill.setFillStyle(0x4a6fa5, 0.9);
       this.dashLabel.setColor('#94a3b8');
     }
+  }
+
+  private refreshSpeed(state: {
+    visible: boolean;
+    speedRatio: number;
+    minJumpRatio: number;
+    canJump: boolean;
+  }): void {
+    this.speedLabel.setVisible(state.visible);
+    this.speedBg.setVisible(state.visible);
+    this.speedFill.setVisible(state.visible);
+    this.speedMarker.setVisible(state.visible);
+    if (!state.visible) return;
+
+    const barWidth = 110;
+    this.speedFill.width = Math.round(barWidth * Math.max(0, Math.min(1, state.speedRatio)));
+    this.speedMarker.x = 610 + Math.round(barWidth * Math.max(0, Math.min(1, state.minJumpRatio)));
+
+    if (state.canJump) {
+      this.speedFill.setFillStyle(0x53f3ff, 1);
+      this.speedLabel.setColor('#53f3ff');
+    } else {
+      this.speedFill.setFillStyle(0xf59e0b, 1);
+      this.speedLabel.setColor('#f59e0b');
+    }
+  }
+
+  private showVehicleBanner(name: string): void {
+    this.tweens.killTweensOf(this.vehicleBanner);
+    this.vehicleBannerTimer?.remove(false);
+    this.vehicleBannerText.setText(name);
+    this.vehicleBanner.setPosition(GAME.WIDTH / 2, 70).setAlpha(0);
+
+    this.tweens.add({
+      targets: this.vehicleBanner,
+      y: 84,
+      alpha: 1,
+      duration: 220,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        this.vehicleBannerTimer = this.time.delayedCall(2200, () => {
+          this.tweens.add({
+            targets: this.vehicleBanner,
+            y: 74,
+            alpha: 0,
+            duration: 360,
+            ease: 'Cubic.easeIn',
+          });
+        });
+      },
+    });
   }
 
   private refreshMute(muted: boolean): void {
