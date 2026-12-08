@@ -13,7 +13,7 @@
     "^": "spike",
     "S": "spring"
   },
-  "hint": "Clear the street patrol and hop into the cyber-car ahead. Press E to exit or re-board.",
+  "hint": "Final Boss Adda! Defeat 4 chamchas to grab the Star Blaster & save the Lumina Gems!",
   "map": [
     "................................................................................................................",
     "................................................................................................................",
@@ -50,13 +50,13 @@
 
     {
       "type": "npc.keeper",
-      "x": 24,
-      "y": 17,
-      "name": "Chacha",
+      "x": 5,
+      "y": 14,
+      "name": "Tonu Apa",
       "lines": [
-        "Bhai, Gulistan er Roadstar parked right here!",
-        "Horn OK please! Zero warranty in Dhaka traffic.",
-        "Press E anytime to hop in or out."
+        "Eclipse Warden shob Lumina Gem churi kore bhaagse mama!",
+        "Age 4 ta chamcha ke stomp koro, Star Blaster ber hobe.",
+        "Blaster niye shamne jao — boss ashle laaf diye blade bachao!"
       ]
     },
 

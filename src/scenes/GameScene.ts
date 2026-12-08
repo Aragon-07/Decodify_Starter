@@ -14,6 +14,7 @@ import {
   type LevelTelemetry,
 } from '@/ai/gameAi';
 import { createPlayer } from '@/content/player';
+import { BANGLA_POPUPS, pickFunny } from '@/content/banglaComedy';
 import { BossProjectile } from '@/entities/BossProjectile';
 import type { Coin } from '@/entities/Coin';
 import type { Enemy } from '@/entities/Enemy';
@@ -185,6 +186,7 @@ export class GameScene extends Phaser.Scene {
 
     this.bindKeys();
     sound.startLevelMusic(def.id, false);
+    sound.setLowLifePanic(gameState.lives <= 1);
     this.hydrateNpcsWithAi();
     this.prefetchAiHint();
 
@@ -201,6 +203,8 @@ export class GameScene extends Phaser.Scene {
       bus.on('player:dashed', ({ x, y, dir }) => {
         this.dashBurst(x, y, dir);
         this.cameras.main.shake(55, 0.0025);
+        sound.rickshawBell();
+        this.spawnComicPop(x, y - 22, pickFunny(BANGLA_POPUPS.dash), '#7ef2d0');
       }),
       bus.on('player:shot', ({ x, y, dir }) => {
         this.spawnPlayerBullet(x, y, dir as 1 | -1);
@@ -282,6 +286,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateBossArenaLock();
+    const rider = this.activeCar ?? this.player;
+    sound.setMusicProgress(rider.x / Math.max(1, this.level.widthPx));
   }
 
   /* ------------------------------------------------------------- setup */
@@ -460,6 +466,9 @@ export class GameScene extends Phaser.Scene {
     }
     sound.coin();
     this.burst(coin.x, coin.y, 0xffd166, 7);
+    if (gameState.levelCoins % 4 === 0) {
+      this.spawnComicPop(coin.x, coin.y - 16, pickFunny(BANGLA_POPUPS.coin), '#ffd166');
+    }
   }
 
   private handleEnemy(enemy: Enemy): void {
@@ -483,12 +492,15 @@ export class GameScene extends Phaser.Scene {
       this.burst(enemy.x, enemy.y, 0x9a6cff, 10);
       this.cameras.main.shake(80, 0.004);
       this.triggerHitstop(45);
+      this.spawnComicPop(enemy.x, enemy.y - 20, pickFunny(BANGLA_POPUPS.stomp), '#ffd166');
       this.checkRegularEnemiesCleared(enemy.x, enemy.y);
       return;
     }
 
     if (!player.hurt(enemy.x, this.time.now)) return;
     sound.hurt();
+    sound.natokShock();
+    this.spawnComicPop(player.x, player.y - 24, pickFunny(BANGLA_POPUPS.hurt), '#ff6b9d');
     this.burst(player.x, player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
     this.resetAllCars();
@@ -499,6 +511,13 @@ export class GameScene extends Phaser.Scene {
     if (this.dying || this.finished) return;
     if (!this.player.hurt(hazardX, this.time.now)) return;
     sound.hurt();
+    sound.natokShock();
+    this.spawnComicPop(
+      this.player.x,
+      this.player.y - 24,
+      pickFunny(BANGLA_POPUPS.hurt),
+      '#ff6b9d',
+    );
     this.burst(this.player.x, this.player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
     this.resetAllCars();
@@ -540,6 +559,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(car, true, 0.14, 0.14);
     car.emitSpeedHud(true);
     bus.emit('vehicle:banner', { name: 'GULISTAN ER ROADSTAR' });
+    this.spawnComicPop(car.x, car.y - 28, pickFunny(BANGLA_POPUPS.carBoard), '#ffd166');
     sound.setMusicTurbo(true);
     sound.carBoard();
   }
@@ -647,6 +667,7 @@ export class GameScene extends Phaser.Scene {
     const boost = input.jumpHeld ? TUNING.springVelocity * 1.18 : TUNING.springVelocity;
     player.springBounce(boost);
     sound.spring();
+    this.spawnComicPop(spring.x, spring.y - 24, pickFunny(BANGLA_POPUPS.spring), '#ff9ebb');
     this.burst(spring.x, spring.y - 8, 0xff8ba5, 7);
   }
 
@@ -698,7 +719,9 @@ export class GameScene extends Phaser.Scene {
   private checkRegularEnemiesCleared(lastX: number, lastY: number): void {
     const anchor = this.level.bossAnchor;
     if (!anchor || this.weaponSpawned) return;
-    if (this.countAliveRegularEnemies() > 0) return;
+    const remaining = this.countAliveRegularEnemies();
+    sound.setSanctumPhase(Math.max(0, 4 - remaining), this.player.hasWeapon);
+    if (remaining > 0) return;
 
     this.weaponSpawned = true;
     this.destroySanctumBarrier();
@@ -711,8 +734,9 @@ export class GameScene extends Phaser.Scene {
     this.groups.pickups.add(pickup);
     this.burst(spawnX, spawnY, 0x63f5ff, 14);
     sound.dashReset();
+    sound.rickshawBell();
     bus.emit('toast', {
-      text: 'Last guard defeated! Take the Star Blaster!',
+      text: 'Last chamcha down! Star Blaster ready mama — pick it up!',
     });
   }
 
@@ -731,8 +755,9 @@ export class GameScene extends Phaser.Scene {
     this.burst(pickup.x, pickup.y, 0x63f5ff, 16);
     this.player.equipWeapon(pickup.weaponName);
     this.weaponCollected = true;
+    sound.setSanctumPhase(4, true);
     bus.emit('toast', {
-      text: 'Star Blaster equipped! Go right into the Sanctum! (F / J / Click / Enter)',
+      text: 'Star Blaster loaded! Cholen Sanctum e! (F / J / Click / Enter)',
     });
 
     const anchor = this.level.bossAnchor;
@@ -814,6 +839,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     sound.bossArrive();
+    sound.startBossMusic(boss.bossLevel);
     this.cameras.main.flash(180, 140, 80, 255);
     this.cameras.main.shake(200, 0.008);
     this.burst(boss.x, boss.y, 0xb58bff, 22);
@@ -826,7 +852,7 @@ export class GameScene extends Phaser.Scene {
       maxHp: boss.maxHp,
     });
     bus.emit('toast', {
-      text: `${boss.bossName} (LVL ${boss.bossLevel}) arrived! Jump over blades & shoot!`,
+      text: `${boss.bossName} (LVL ${boss.bossLevel}): Khela hobe mama! Jump & shoot!`,
     });
   }
 
@@ -895,10 +921,10 @@ export class GameScene extends Phaser.Scene {
             bus.emit('story:gem', {
               collected: this.shardsCollected,
               total,
-              message: 'GEM STORY COMPLETE — All Lumina Gems Restored!',
+              message: 'KHELA SHESH! All Lumina Gems restored!',
             });
             bus.emit('toast', {
-              text: 'GEM STORY COMPLETE! All Lumina Gems restored!',
+              text: 'KHELA SHESH! All Lumina Gems restored — Cha party time!',
             });
             this.burst(this.player.x, this.player.y - 14, 0x7ef2d0, 22);
             this.time.delayedCall(900, () => this.completeLevel());
@@ -958,6 +984,8 @@ export class GameScene extends Phaser.Scene {
     this.dying = true;
     this.hitstopRemainingMs = 0;
     this.physics.world?.resume();
+    sound.stopMusic();
+    sound.natokShock();
     const alreadyDead = this.player.dead;
     if (!alreadyDead) {
       this.player.kill();
@@ -1175,6 +1203,7 @@ export class GameScene extends Phaser.Scene {
 
   private onPlayerDamaged(alive: boolean): void {
     const deaths = gameState.recordDeath();
+    sound.setLowLifePanic(alive && gameState.lives <= 1);
     if (!alive) {
       this.gameOver();
       return;
@@ -1192,13 +1221,13 @@ export class GameScene extends Phaser.Scene {
     this.physics.world.pause();
   }
 
-  private spawnComicPop(x: number, y: number, text: string): void {
+  private spawnComicPop(x: number, y: number, text: string, color = '#53f3ff'): void {
     const pop = this.add
       .text(x, y, text, {
         fontFamily: GAME.FONT,
         fontSize: '14px',
         fontStyle: 'bold',
-        color: '#53f3ff',
+        color,
         stroke: '#090d22',
         strokeThickness: 4,
       })
@@ -1207,10 +1236,17 @@ export class GameScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: pop,
-      y: y - 28,
-      alpha: 0,
-      duration: 520,
+      y: y - 34,
+      duration: 900,
       ease: 'Cubic.easeOut',
+    });
+
+    this.tweens.add({
+      targets: pop,
+      alpha: 0,
+      delay: 800,
+      duration: 550,
+      ease: 'Sine.easeIn',
       onComplete: () => pop.destroy(),
     });
   }

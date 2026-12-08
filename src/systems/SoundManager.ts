@@ -18,8 +18,15 @@ class SoundManager {
   private noiseBuffer: AudioBuffer | null = null;
   private isMuted = false;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private musicMode: 'none' | 'menu' | 'level' | 'boss' = 'none';
   private musicLevelId: string | null = null;
   private musicTurbo = false;
+  private musicBossLevel = 1;
+  private musicProgress = 0;
+  private musicLowLife = false;
+  private musicPaused = false;
+  private musicGuardsCleared = 0;
+  private musicArmed = false;
   private musicStep = 0;
 
   constructor() {
@@ -50,31 +57,121 @@ class SoundManager {
 
   toggleMute(): boolean {
     this.setMuted(!this.isMuted);
+    if (!this.isMuted) this.rickshawBell();
     return this.isMuted;
   }
 
   /* --------------------------------------------------------------- Music */
 
+  startMenuMusic(): void {
+    if (this.musicMode === 'menu' && this.musicTimer !== null) {
+      this.musicPaused = false;
+      return;
+    }
+    this.stopMusic();
+    this.musicMode = 'menu';
+    this.musicPaused = false;
+    this.musicLowLife = false;
+    this.musicProgress = 0;
+    this.musicStep = 0;
+    if (typeof window === 'undefined') return;
+    this.musicTimer = setInterval(() => this.tickMusic(), this.currentStepMs());
+  }
+
   startLevelMusic(levelId: string, turbo = false): void {
     this.stopMusic();
-    if (levelId !== '1-3' || typeof window === 'undefined') return;
-
+    this.musicMode = 'level';
     this.musicLevelId = levelId;
     this.musicTurbo = turbo;
+    this.musicBossLevel = 1;
+    this.musicProgress = 0;
+    this.musicLowLife = false;
+    this.musicPaused = false;
+    this.musicGuardsCleared = 0;
+    this.musicArmed = false;
     this.musicStep = 0;
+    if (typeof window === 'undefined') return;
 
-    const stepMs = turbo ? 130 : 155;
-    this.musicTimer = setInterval(() => this.tickFunnyLevel3Music(), stepMs);
+    this.musicTimer = setInterval(() => this.tickMusic(), this.currentStepMs());
+  }
+
+  startBossMusic(level = 1): void {
+    this.musicMode = 'boss';
+    this.musicBossLevel = level;
+    this.musicPaused = false;
+    if (typeof window === 'undefined') return;
+    this.restartMusicInterval();
+  }
+
+  setBossLevel(level: number): void {
+    if (this.musicBossLevel === level) return;
+    this.musicBossLevel = level;
+    if (this.musicMode === 'boss' && this.musicTimer !== null) {
+      this.restartMusicInterval();
+    }
   }
 
   setMusicTurbo(turbo: boolean): void {
     if (this.musicTurbo === turbo) return;
     this.musicTurbo = turbo;
-    if (this.musicLevelId === '1-3' && this.musicTimer !== null) {
-      clearInterval(this.musicTimer);
-      const stepMs = turbo ? 130 : 155;
-      this.musicTimer = setInterval(() => this.tickFunnyLevel3Music(), stepMs);
+    if (this.musicMode === 'level' && this.musicLevelId === '1-3' && this.musicTimer !== null) {
+      this.restartMusicInterval();
     }
+  }
+
+  setMusicProgress(progress: number): void {
+    this.musicProgress = Math.max(0, Math.min(1, progress));
+  }
+
+  setLowLifePanic(lowLife: boolean): void {
+    if (this.musicLowLife === lowLife) return;
+    this.musicLowLife = lowLife;
+    if (this.musicTimer !== null) {
+      this.restartMusicInterval();
+    }
+  }
+
+  setMusicPaused(paused: boolean): void {
+    if (this.musicPaused === paused) return;
+    this.musicPaused = paused;
+    if (this.musicTimer !== null) {
+      this.restartMusicInterval();
+    }
+  }
+
+  setSanctumPhase(guardsCleared: number, armed: boolean): void {
+    const changed = this.musicGuardsCleared !== guardsCleared || this.musicArmed !== armed;
+    this.musicGuardsCleared = guardsCleared;
+    this.musicArmed = armed;
+    if (changed && this.musicMode === 'level' && this.musicLevelId === '1-4' && this.musicTimer !== null) {
+      this.restartMusicInterval();
+    }
+  }
+
+  getMusicSnapshot(): {
+    mode: 'none' | 'menu' | 'level' | 'boss';
+    levelId: string | null;
+    turbo: boolean;
+    bossLevel: number;
+    progress: number;
+    lowLife: boolean;
+    paused: boolean;
+    guardsCleared: number;
+    armed: boolean;
+    stepMs: number;
+  } {
+    return {
+      mode: this.musicMode,
+      levelId: this.musicLevelId,
+      turbo: this.musicTurbo,
+      bossLevel: this.musicBossLevel,
+      progress: this.musicProgress,
+      lowLife: this.musicLowLife,
+      paused: this.musicPaused,
+      guardsCleared: this.musicGuardsCleared,
+      armed: this.musicArmed,
+      stepMs: this.currentStepMs(),
+    };
   }
 
   stopMusic(): void {
@@ -82,66 +179,442 @@ class SoundManager {
       clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    this.musicMode = 'none';
     this.musicLevelId = null;
+    this.musicPaused = false;
   }
 
-  private tickFunnyLevel3Music(): void {
-    if (this.isMuted) return;
+  private currentStepMs(): number {
+    let base: number;
+    if (this.musicMode === 'menu') {
+      base = 185;
+    } else if (this.musicMode === 'boss') {
+      base = this.musicBossLevel >= 3 ? 114 : this.musicBossLevel === 2 ? 128 : 142;
+    } else if (this.musicLevelId === '1-3') {
+      base = this.musicTurbo ? 128 : 155;
+    } else if (this.musicLevelId === '1-2') {
+      base = 162;
+    } else if (this.musicLevelId === '1-4') {
+      base = this.musicArmed ? 148 : Math.max(152, 176 - this.musicGuardsCleared * 5);
+    } else {
+      base = 168;
+    }
+
+    if (this.musicPaused) return Math.round(base * 1.45);
+    if (this.musicLowLife && (this.musicMode === 'level' || this.musicMode === 'boss')) {
+      return Math.max(96, Math.round(base * 0.86));
+    }
+    return base;
+  }
+
+  private restartMusicInterval(): void {
+    if (typeof window === 'undefined') return;
+    if (this.musicTimer !== null) clearInterval(this.musicTimer);
+    this.musicTimer = setInterval(() => this.tickMusic(), this.currentStepMs());
+  }
+
+  private tickMusic(): void {
+    if (this.isMuted || this.musicMode === 'none') return;
     const ctx = this.ensureContext();
     if (!ctx || ctx.state !== 'running') return;
 
+    if (this.musicMode === 'menu') {
+      this.tickMenuChaAddaMusic(ctx);
+    } else if (this.musicMode === 'boss') {
+      this.tickBossDholMusic(ctx);
+    } else if (this.musicLevelId === '1-3') {
+      this.tickFunnyLevel3Music(ctx);
+    } else if (this.musicLevelId === '1-2') {
+      this.tickRickshawFunkMusic(ctx);
+    } else if (this.musicLevelId === '1-4') {
+      this.tickSanctumSuspenseMusic(ctx);
+    } else {
+      this.tickChaMeadowMusic(ctx);
+    }
+  }
+
+  private gainScale(): number {
+    return this.musicPaused ? 0.45 : 1;
+  }
+
+  private tickMenuChaAddaMusic(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const step = this.musicStep % 64;
+    const sectionB = step >= 32;
+    const local = step % 32;
+    this.musicStep += 1;
+
+    // Warm, cheerful Dhaka "Cha-Stall Adda" menu soundtrack (A/B sections)
+    const bassA = [
+      130.81, 0, 196.0, 0, 164.81, 0, 196.0, 0,
+      146.83, 0, 220.0, 0, 196.0, 0, 164.81, 146.83,
+      130.81, 0, 196.0, 0, 174.61, 0, 196.0, 0,
+      196.0, 0, 164.81, 0, 146.83, 0, 196.0, 0,
+    ];
+    const bassB = [
+      174.61, 0, 220.0, 0, 164.81, 0, 196.0, 0,
+      146.83, 0, 196.0, 0, 130.81, 0, 196.0, 164.81,
+      174.61, 0, 220.0, 0, 196.0, 0, 246.94, 0,
+      261.63, 0, 196.0, 0, 164.81, 146.83, 130.81, 0,
+    ];
+    const leadA = [
+      523.25, 0, 659.25, 0, 783.99, 659.25, 587.33, 0,
+      523.25, 587.33, 659.25, 0, 587.33, 0, 440.0, 0,
+      523.25, 0, 659.25, 783.99, 880.0, 0, 783.99, 659.25,
+      587.33, 0, 523.25, 587.33, 523.25, 0, 392.0, 0,
+    ];
+    const leadB = [
+      698.46, 0, 880.0, 783.99, 659.25, 0, 783.99, 0,
+      587.33, 659.25, 587.33, 523.25, 440.0, 0, 523.25, 0,
+      698.46, 783.99, 880.0, 0, 987.77, 880.0, 783.99, 659.25,
+      783.99, 0, 659.25, 587.33, 523.25, 0, 0, 0,
+    ];
+
+    const g = this.gainScale();
+    const bass = (sectionB ? bassB : bassA)[local] ?? 0;
+    const lead = (sectionB ? leadB : leadA)[local] ?? 0;
+
+    if (bass > 0) {
+      this.tone(ctx, { type: 'sine', startFreq: bass * 1.08, endFreq: bass, duration: 0.13, gain: 0.046 * g, now });
+    }
+    if (lead > 0) {
+      const bend = local % 8 === 6 ? lead * 1.06 : lead;
+      this.tone(ctx, { type: 'triangle', startFreq: lead, endFreq: bend, duration: 0.11, gain: 0.032 * g, now });
+    }
+    if (local % 4 === 2) {
+      this.noise(ctx, { duration: 0.02, gain: 0.009 * g, filterFreq: 3000, now });
+    }
+    if (sectionB && local === 30) {
+      this.tone(ctx, { type: 'sine', startFreq: 1960, endFreq: 1920, duration: 0.055, gain: 0.022 * g, now });
+    }
+  }
+
+  private tickChaMeadowMusic(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const step = this.musicStep % 64;
+    const sectionB = step >= 32;
+    const local = step % 32;
+    this.musicStep += 1;
+
+    // Cheerful Bangladeshi morning folk-arcade groove ("Cha-Biskut" A/B sections)
+    const bass = (
+      sectionB
+        ? [
+            174.61, 0, 220.0, 0, 164.81, 0, 220.0, 0,
+            146.83, 0, 196.0, 0, 146.83, 164.81, 174.61, 196.0,
+            174.61, 0, 220.0, 0, 196.0, 0, 246.94, 0,
+            220.0, 0, 196.0, 0, 174.61, 164.81, 146.83, 0,
+          ]
+        : [
+            146.83, 0, 220.0, 0, 146.83, 0, 196.0, 0,
+            164.81, 0, 220.0, 0, 174.61, 0, 220.0, 196.0,
+            146.83, 0, 220.0, 0, 164.81, 0, 196.0, 0,
+            174.61, 0, 196.0, 0, 220.0, 0, 196.0, 164.81,
+          ]
+    )[local] ?? 0;
+
+    const lead = (
+      sectionB
+        ? [
+            698.46, 0, 880.0, 783.99, 659.25, 0, 783.99, 659.25,
+            587.33, 659.25, 783.99, 0, 659.25, 587.33, 523.25, 0,
+            698.46, 783.99, 880.0, 0, 987.77, 880.0, 783.99, 0,
+            880.0, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 0,
+          ]
+        : [
+            587.33, 659.25, 783.99, 0, 880.0, 783.99, 659.25, 587.33,
+            659.25, 0, 783.99, 659.25, 587.33, 523.25, 440.0, 0,
+            587.33, 659.25, 783.99, 880.0, 987.77, 0, 880.0, 783.99,
+            659.25, 783.99, 659.25, 587.33, 523.25, 587.33, 0, 0,
+          ]
+    )[local] ?? 0;
+
+    const g = this.gainScale();
+    if (bass > 0) {
+      this.tone(ctx, { type: 'sine', startFreq: bass * 1.15, endFreq: bass, duration: 0.12, gain: 0.055 * g, now });
+    }
+    if (lead > 0) {
+      const bend = local % 8 === 4 ? lead * 1.07 : lead;
+      this.tone(ctx, { type: 'triangle', startFreq: lead, endFreq: bend, duration: 0.095, gain: 0.036 * g, now });
+    }
+    // Dynamic excitement layer: sparkly counter-arp as player progresses through level!
+    if (this.musicProgress >= 0.4 && local % 4 === 1) {
+      const arp = [880, 1046.5, 1174.66, 1318.51][Math.floor(local / 4) % 4] ?? 880;
+      this.tone(ctx, { type: 'sine', startFreq: arp, endFreq: arp, duration: 0.055, gain: 0.018 * g, now });
+    }
+    if ((this.musicProgress >= 0.7 || this.musicLowLife) ? local % 2 === 1 : local % 4 === 2) {
+      this.noise(ctx, { duration: 0.025, gain: (this.musicLowLife ? 0.018 : 0.012) * g, filterFreq: 3400, now });
+    }
+  }
+
+  private tickRickshawFunkMusic(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const step = this.musicStep % 64;
+    const sectionB = step >= 32;
+    const local = step % 32;
+    this.musicStep += 1;
+
+    // Playful Dhaka overpass funk (A/B sections) + rickshaw bell turnaround
+    const bass = (
+      sectionB
+        ? [
+            146.83, 0, 220.0, 0, 164.81, 0, 246.94, 0,
+            130.81, 130.81, 196.0, 0, 110.0, 0, 164.81, 146.83,
+            146.83, 0, 220.0, 0, 196.0, 0, 246.94, 0,
+            220.0, 0, 196.0, 174.61, 164.81, 146.83, 130.81, 0,
+          ]
+        : [
+            110.0, 0, 164.81, 0, 130.81, 0, 146.83, 0,
+            110.0, 110.0, 196.0, 0, 164.81, 0, 146.83, 130.81,
+            110.0, 0, 164.81, 0, 130.81, 0, 146.83, 164.81,
+            196.0, 0, 174.61, 0, 164.81, 146.83, 130.81, 0,
+          ]
+    )[local] ?? 0;
+
+    const lead = (
+      sectionB
+        ? [
+            587.33, 659.25, 783.99, 0, 880.0, 783.99, 659.25, 0,
+            523.25, 587.33, 659.25, 0, 440.0, 0, 523.25, 0,
+            587.33, 0, 783.99, 880.0, 987.77, 880.0, 783.99, 659.25,
+            880.0, 783.99, 659.25, 587.33, 523.25, 440.0, 392.0, 0,
+          ]
+        : [
+            440.0, 0, 523.25, 587.33, 659.25, 0, 587.33, 523.25,
+            440.0, 0, 392.0, 440.0, 523.25, 0, 0, 0,
+            659.25, 0, 783.99, 659.25, 587.33, 523.25, 440.0, 0,
+            523.25, 587.33, 659.25, 587.33, 523.25, 440.0, 392.0, 0,
+          ]
+    )[local] ?? 0;
+
+    const g = this.gainScale();
+    if (bass > 0) {
+      this.tone(ctx, { type: 'triangle', startFreq: bass, endFreq: bass * 0.94, duration: 0.11, gain: 0.052 * g, now });
+    }
+    if (lead > 0) {
+      this.tone(ctx, {
+        type: sectionB ? 'triangle' : 'square',
+        startFreq: lead,
+        endFreq: lead * (local % 6 === 3 ? 1.1 : 1),
+        duration: 0.08,
+        gain: (sectionB ? 0.036 : 0.022) * g,
+        now,
+      });
+    }
+    if (this.musicProgress >= 0.45 && local % 4 === 3) {
+      this.tone(ctx, { type: 'sine', startFreq: 1046.5, endFreq: 1174.66, duration: 0.05, gain: 0.017 * g, now });
+    }
+    if (local === 30) {
+      this.tone(ctx, { type: 'sine', startFreq: 1960, endFreq: 1920, duration: 0.06, gain: 0.032 * g, now });
+    }
+    if (local % 2 === 1 || (this.musicLowLife && local % 2 === 0)) {
+      this.noise(ctx, { duration: 0.02, gain: 0.013 * g, filterFreq: 4600, now });
+    }
+  }
+
+  private tickSanctumSuspenseMusic(ctx: AudioContext): void {
     const now = ctx.currentTime;
     const step = this.musicStep % 32;
     this.musicStep += 1;
 
-    // Quirky, bouncy Dhaka-roadster synthwave/cartoon groove:
-    // oom-pah bouncy bass + cheeky staccato melody + upbeat hi-hat tick
-    const bassPattern = [
-      130.81, 0, 196.0, 0, 146.83, 0, 196.0, 0,
-      164.81, 0, 196.0, 0, 174.61, 0, 196.0, 146.83,
+    // Dynamically shifts from sneaky adda suspense -> heroic armed hype once Star Blaster is picked up!
+    const g = this.gainScale();
+    const bass = [
+      130.81, 0, 155.56, 0, 146.83, 0, 123.47, 0,
+      130.81, 0, 155.56, 0, 174.61, 0, 155.56, 146.83,
       130.81, 0, 196.0, 0, 155.56, 0, 196.0, 0,
-      146.83, 0, 174.61, 0, 196.0, 220.0, 246.94, 196.0,
-    ];
-    const leadPattern = [
-      523.25, 0, 659.25, 622.25, 659.25, 0, 783.99, 0,
-      587.33, 659.25, 523.25, 0, 440.0, 0, 392.0, 0,
-      523.25, 0, 659.25, 783.99, 880.0, 0, 783.99, 659.25,
-      587.33, 659.25, 587.33, 523.25, 440.0, 523.25, 587.33, 0,
-    ];
+      174.61, 0, 196.0, 0, 220.0, 196.0, 174.61, 146.83,
+    ][step] ?? 0;
 
-    const bass = bassPattern[step] ?? 0;
+    const lead = (
+      this.musicArmed
+        ? [
+            523.25, 0, 659.25, 783.99, 880.0, 0, 783.99, 659.25,
+            587.33, 659.25, 783.99, 0, 659.25, 587.33, 523.25, 0,
+            659.25, 0, 783.99, 880.0, 1046.5, 0, 987.77, 880.0,
+            783.99, 880.0, 783.99, 659.25, 587.33, 659.25, 783.99, 0,
+          ]
+        : [
+            523.25, 0, 0, 622.25, 587.33, 0, 493.88, 0,
+            523.25, 0, 622.25, 0, 698.46, 622.25, 587.33, 0,
+            523.25, 0, 622.25, 0, 698.46, 0, 622.25, 587.33,
+            493.88, 0, 587.33, 0, 622.25, 587.33, 523.25, 0,
+          ]
+    )[step] ?? 0;
+
+    if (bass > 0) {
+      this.tone(ctx, { type: 'triangle', startFreq: bass, endFreq: bass * 0.92, duration: 0.13, gain: 0.05 * g, now });
+    }
+    if (lead > 0) {
+      this.tone(ctx, {
+        type: this.musicArmed ? 'triangle' : 'sine',
+        startFreq: lead,
+        endFreq: lead,
+        duration: 0.085,
+        gain: (this.musicArmed ? 0.042 : 0.034) * g,
+        now,
+      });
+    }
+    if (this.musicGuardsCleared >= 2 || this.musicArmed) {
+      if (step % 2 === 0) {
+        this.noise(ctx, { duration: 0.025, gain: 0.015 * g, filterFreq: this.musicArmed ? 2800 : 1600, now });
+      }
+    } else if (step % 4 === 0) {
+      this.noise(ctx, { duration: 0.03, gain: 0.014 * g, filterFreq: 1600, now });
+    }
+  }
+
+  private tickBossDholMusic(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const step = this.musicStep % 32;
+    const sectionB = step >= 16;
+    const local = step % 16;
+    this.musicStep += 1;
+
+    // Energetic Dhak-Dhol & Bangla Boss Showdown (A/B sections, scales with bossLevel!)
+    const dholBass = (
+      sectionB
+        ? [
+            146.83, 146.83, 0, 174.61, 164.81, 0, 196.0, 146.83,
+            130.81, 130.81, 0, 164.81, 174.61, 164.81, 146.83, 130.81,
+          ]
+        : [
+            110.0, 110.0, 0, 146.83, 110.0, 0, 164.81, 130.81,
+            110.0, 110.0, 0, 174.61, 164.81, 146.83, 130.81, 146.83,
+          ]
+    )[local] ?? 0;
+
+    const lead = (
+      sectionB
+        ? [
+            587.33, 659.25, 698.46, 0, 783.99, 698.46, 659.25, 587.33,
+            659.25, 698.46, 783.99, 880.0, 783.99, 698.46, 659.25, 587.33,
+          ]
+        : [
+            440.0, 0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0,
+            659.25, 0, 698.46, 659.25, 587.33, 523.25, 493.88, 523.25,
+          ]
+    )[local] ?? 0;
+
+    const g = this.gainScale();
+    if (dholBass > 0) {
+      this.tone(ctx, {
+        type: 'sine',
+        startFreq: dholBass * 1.4,
+        endFreq: dholBass * 0.72,
+        duration: 0.11,
+        gain: 0.075 * g,
+        now,
+      });
+    }
+    if (lead > 0) {
+      const pitchShift = this.musicBossLevel >= 3 ? 1.12 : this.musicBossLevel === 2 ? 1.06 : 1;
+      this.tone(ctx, {
+        type: 'sawtooth',
+        startFreq: lead * pitchShift,
+        endFreq: lead * pitchShift,
+        duration: 0.085,
+        gain: 0.026 * g,
+        now,
+      });
+    }
+    if (this.musicBossLevel >= 2 && local % 2 === 1) {
+      this.tone(ctx, { type: 'triangle', startFreq: 880, endFreq: 987.77, duration: 0.04, gain: 0.014 * g, now });
+    }
+    if (local % 2 === 0 || this.musicBossLevel >= 3 || this.musicLowLife) {
+      this.noise(ctx, { duration: 0.032, gain: 0.022 * g, filterFreq: local % 4 === 0 ? 900 : 3800, now });
+    }
+  }
+
+  private tickFunnyLevel3Music(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const step = this.musicStep % 64;
+    const sectionB = step >= 32;
+    const local = step % 32;
+    this.musicStep += 1;
+
+    // Quirky, bouncy Dhaka-roadster synthwave/cartoon groove (A/B sections):
+    const bassPattern = sectionB
+      ? [
+          164.81, 0, 246.94, 0, 174.61, 0, 220.0, 0,
+          146.83, 0, 196.0, 0, 130.81, 146.83, 164.81, 196.0,
+          174.61, 0, 220.0, 0, 196.0, 0, 246.94, 0,
+          261.63, 0, 220.0, 0, 196.0, 174.61, 146.83, 0,
+        ]
+      : [
+          130.81, 0, 196.0, 0, 146.83, 0, 196.0, 0,
+          164.81, 0, 196.0, 0, 174.61, 0, 196.0, 146.83,
+          130.81, 0, 196.0, 0, 155.56, 0, 196.0, 0,
+          146.83, 0, 174.61, 0, 196.0, 220.0, 246.94, 196.0,
+        ];
+    const leadPattern = sectionB
+      ? [
+          659.25, 0, 783.99, 880.0, 987.77, 0, 880.0, 783.99,
+          659.25, 783.99, 659.25, 587.33, 523.25, 0, 587.33, 0,
+          698.46, 0, 880.0, 987.77, 1046.5, 0, 987.77, 880.0,
+          783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 440.0, 0,
+        ]
+      : [
+          523.25, 0, 659.25, 622.25, 659.25, 0, 783.99, 0,
+          587.33, 659.25, 523.25, 0, 440.0, 0, 392.0, 0,
+          523.25, 0, 659.25, 783.99, 880.0, 0, 783.99, 659.25,
+          587.33, 659.25, 587.33, 523.25, 440.0, 523.25, 587.33, 0,
+        ];
+
+    const g = this.gainScale();
+    const bass = bassPattern[local] ?? 0;
     if (bass > 0) {
       this.tone(ctx, {
         type: 'triangle',
         startFreq: bass,
         endFreq: bass * 0.96,
         duration: 0.11,
-        gain: 0.05,
+        gain: 0.05 * g,
         now,
       });
     }
 
-    const lead = leadPattern[step] ?? 0;
+    const lead = leadPattern[local] ?? 0;
     if (lead > 0) {
-      // Every 8th accent gets a cheeky pitch bend slide!
-      const bend = step % 8 === 6 ? lead * 1.12 : lead;
+      const bend = local % 8 === 6 ? lead * 1.12 : lead;
       this.tone(ctx, {
         type: this.musicTurbo ? 'square' : 'triangle',
         startFreq: lead,
         endFreq: bend,
         duration: 0.085,
-        gain: this.musicTurbo ? 0.032 : 0.04,
+        gain: (this.musicTurbo ? 0.032 : 0.04) * g,
         now,
       });
     }
 
-    // Light off-beat hi-hat tick for comedic bounce
-    if (step % 2 === 1) {
-      this.noise(ctx, { duration: 0.025, gain: 0.014, filterFreq: 4200, now });
+    if ((this.musicTurbo || this.musicProgress >= 0.5) && local % 4 === 2) {
+      this.tone(ctx, { type: 'sine', startFreq: 1046.5, endFreq: 1174.66, duration: 0.045, gain: 0.016 * g, now });
+    }
+
+    // Light off-beat hi-hat tick for comedic bounce + occasional cheeky horn in turbo mode
+    if (local % 2 === 1 || this.musicLowLife) {
+      this.noise(ctx, { duration: 0.025, gain: 0.014 * g, filterFreq: 4200, now });
+    }
+    if (this.musicTurbo && local === 28) {
+      this.tone(ctx, { type: 'sawtooth', startFreq: 415, endFreq: 405, duration: 0.07, gain: 0.024 * g, now });
     }
   }
 
   /* --------------------------------------------------------------- SFX */
+
+  menuMove(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'triangle', startFreq: 480, endFreq: 580, duration: 0.045, gain: 0.06, now });
+  }
+
+  menuConfirm(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'triangle', startFreq: 523.25, endFreq: 783.99, duration: 0.09, gain: 0.09, now });
+  }
 
   jump(): void {
     const ctx = this.readyContext();
@@ -185,13 +658,14 @@ class SoundManager {
     const ctx = this.readyContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.tone(ctx, { type: 'square', startFreq: 190, endFreq: 85, duration: 0.07, gain: 0.11, now });
+    // Cartoon "DHISHUM!" punch + cheeky high boing squeak
+    this.tone(ctx, { type: 'square', startFreq: 210, endFreq: 75, duration: 0.08, gain: 0.12, now });
     this.tone(ctx, {
       type: 'triangle',
-      startFreq: 300,
-      endFreq: 540,
-      duration: 0.085,
-      gain: 0.11,
+      startFreq: 320,
+      endFreq: 720,
+      duration: 0.095,
+      gain: 0.12,
       now: now + 0.03,
     });
   }
@@ -200,15 +674,84 @@ class SoundManager {
     const ctx = this.readyContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.tone(ctx, { type: 'triangle', startFreq: 210, endFreq: 880, duration: 0.18, gain: 0.14, now });
+    // Boingy cartoon "URE BABA!" spring slide + sparkle ping
+    this.tone(ctx, { type: 'triangle', startFreq: 190, endFreq: 1020, duration: 0.21, gain: 0.15, now });
+    this.tone(ctx, { type: 'sine', startFreq: 1180, endFreq: 1480, duration: 0.08, gain: 0.08, now: now + 0.12 });
   }
 
   hurt(): void {
     const ctx = this.readyContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.tone(ctx, { type: 'sawtooth', startFreq: 240, endFreq: 72, duration: 0.17, gain: 0.13, now });
+    this.tone(ctx, { type: 'sawtooth', startFreq: 260, endFreq: 68, duration: 0.18, gain: 0.13, now });
     this.noise(ctx, { duration: 0.1, gain: 0.08, filterFreq: 900, now });
+  }
+
+  rickshawBell(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Classic Dhaka rickshaw "TRING-TRING!" double metallic chime
+    for (const offset of [0, 0.085]) {
+      this.tone(ctx, {
+        type: 'sine',
+        startFreq: 1980,
+        endFreq: 1940,
+        duration: 0.075,
+        gain: 0.085,
+        now: now + offset,
+      });
+      this.tone(ctx, {
+        type: 'triangle',
+        startFreq: 2640,
+        endFreq: 2580,
+        duration: 0.06,
+        gain: 0.055,
+        now: now + offset,
+      });
+    }
+  }
+
+  deshiHorn(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Classic Dhaka CNG/bus "PEEP-PEEP!" dual-tone horn
+    for (const offset of [0, 0.12]) {
+      this.tone(ctx, {
+        type: 'sawtooth',
+        startFreq: 370,
+        endFreq: 360,
+        duration: 0.085,
+        gain: 0.075,
+        now: now + offset,
+      });
+      this.tone(ctx, {
+        type: 'square',
+        startFreq: 466,
+        endFreq: 458,
+        duration: 0.085,
+        gain: 0.055,
+        now: now + offset,
+      });
+    }
+  }
+
+  natokShock(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Dramatic Bangla Natok "DHA-DHA-DHAAA!" comic shock sting
+    [329.63, 311.13, 293.66].forEach((freq, i) => {
+      this.tone(ctx, {
+        type: 'sawtooth',
+        startFreq: freq,
+        endFreq: i === 2 ? freq * 0.88 : freq,
+        duration: i === 2 ? 0.34 : 0.12,
+        gain: 0.095,
+        now: now + i * 0.13,
+      });
+    });
   }
 
   goal(): void {

@@ -279,12 +279,18 @@ export class VehicleCar extends Phaser.Physics.Arcade.Sprite {
 
     this.scene.tweens.add({
       targets: tag,
-      y: tag.y - 34,
+      y: tag.y - 38,
       scaleX: 1.18,
       scaleY: 1.18,
-      alpha: 0,
-      duration: 650,
+      duration: 700,
       ease: 'Cubic.easeOut',
+    });
+
+    this.scene.tweens.add({
+      targets: tag,
+      alpha: 0,
+      delay: 650,
+      duration: 500,
       onComplete: () => tag.destroy(),
     });
   }

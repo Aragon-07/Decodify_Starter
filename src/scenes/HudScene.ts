@@ -34,6 +34,7 @@ export class HudScene extends Phaser.Scene {
   private aiHintTimer?: Phaser.Time.TimerEvent;
   private muteText!: Phaser.GameObjects.Text;
   private toast!: Phaser.GameObjects.Text;
+  private toastTimer?: Phaser.Time.TimerEvent;
   private weaponText!: Phaser.GameObjects.Text;
   private bossBarBg?: Phaser.GameObjects.Rectangle;
   private bossBarFill?: Phaser.GameObjects.Rectangle;
@@ -271,6 +272,9 @@ export class HudScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.unsubscribers.forEach((off) => off());
       this.unsubscribers = [];
+      this.toastTimer?.remove(false);
+      this.aiHintTimer?.remove(false);
+      this.vehicleBannerTimer?.remove(false);
       this.hideBossBar();
       this.touch?.destroy();
       this.touch = undefined;
@@ -405,7 +409,7 @@ export class HudScene extends Phaser.Scene {
       duration: 220,
       ease: 'Cubic.easeOut',
       onComplete: () => {
-        this.vehicleBannerTimer = this.time.delayedCall(2200, () => {
+        this.vehicleBannerTimer = this.time.delayedCall(3600, () => {
           this.tweens.add({
             targets: this.vehicleBanner,
             y: 74,
@@ -460,6 +464,7 @@ export class HudScene extends Phaser.Scene {
 
   private showToast(text: string): void {
     this.tweens.killTweensOf(this.toast);
+    this.toastTimer?.remove(false);
     this.toast.setText(text).setAlpha(0);
 
     this.tweens.add({
@@ -467,8 +472,8 @@ export class HudScene extends Phaser.Scene {
       alpha: 1,
       duration: 180,
       onComplete: () => {
-        this.time.delayedCall(4200, () => {
-          this.tweens.add({ targets: this.toast, alpha: 0, duration: 400 });
+        this.toastTimer = this.time.delayedCall(6500, () => {
+          this.tweens.add({ targets: this.toast, alpha: 0, duration: 450 });
         });
       },
     });

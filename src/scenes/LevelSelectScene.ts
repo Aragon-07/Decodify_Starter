@@ -5,6 +5,7 @@ import { createBackground } from '@/core/background';
 import { WORLDS, type World } from '@/levels/worlds';
 import { save } from '@/systems/SaveManager';
 import { gameState } from '@/systems/GameState';
+import { sound } from '@/systems/SoundManager';
 import { digitShortcutToIndex, wrapMenuIndex } from '@/utils/menu';
 import type { LevelDef } from '@/types';
 
@@ -30,6 +31,7 @@ export class LevelSelectScene extends Phaser.Scene {
   create(): void {
     this.cards = [];
     this.selected = 0;
+    sound.startMenuMusic();
 
     const theme = resolveTheme('meadow');
     createBackground(this, theme, GAME.WIDTH);
@@ -183,6 +185,7 @@ export class LevelSelectScene extends Phaser.Scene {
   }
 
   private move(delta: number): void {
+    sound.menuMove();
     this.select(this.selected + delta);
   }
 
@@ -195,6 +198,8 @@ export class LevelSelectScene extends Phaser.Scene {
       return;
     }
 
+    sound.menuConfirm();
+    sound.stopMusic();
     gameState.startRun(card.level.id);
     this.scene.start(SCENES.GAME, { levelId: card.level.id });
   }

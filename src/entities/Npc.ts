@@ -106,7 +106,7 @@ export class Npc extends Phaser.Physics.Arcade.Sprite {
       ease: 'Back.easeOut',
     });
 
-    this.scene.time.delayedCall(3600, () => {
+    this.scene.time.delayedCall(5500, () => {
       if (this.bubble !== bubble) return;
       this.scene.tweens.add({
         targets: bubble,
