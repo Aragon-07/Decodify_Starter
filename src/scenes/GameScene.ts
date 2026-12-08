@@ -78,8 +78,6 @@ export class GameScene extends Phaser.Scene {
   private activeCar: VehicleCar | null = null;
   /** Remaining hitstop duration in ms while physics is briefly paused. */
   private hitstopRemainingMs = 0;
-  /** Timestamp (scene time ms) until which one-way platform collision is disabled. */
-  private dropThroughUntil = 0;
   private totalLevelCoins = 0;
   private hintInFlight = false;
   private lastHintAt = 0;
@@ -120,7 +118,6 @@ export class GameScene extends Phaser.Scene {
     this.ridingPlatform = null;
     this.activeCar = null;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.hintInFlight = false;
     this.lastHintAt = 0;
     this.totalLevelCoins = (def.objects ?? []).filter((o) => o.type === 'coin').length;
@@ -257,11 +254,6 @@ export class GameScene extends Phaser.Scene {
       this.handleInteract();
     }
 
-    const activeRider = this.activeCar ?? this.player;
-    if (input.down && activeRider.body.blocked.down) {
-      this.dropThroughUntil = time + 180;
-    }
-
     // Carry platform riders before movement update so downward platforms keep
     // grounded state, coyote time, and animations stable.
     this.carryRiders();
@@ -301,12 +293,7 @@ export class GameScene extends Phaser.Scene {
 
   private setupCollisions(): void {
     this.physics.add.collider(this.player, this.level.solids);
-    this.physics.add.collider(
-      this.player,
-      this.level.oneways,
-      undefined,
-      () => this.time.now >= this.dropThroughUntil,
-    );
+    this.physics.add.collider(this.player, this.level.oneways);
     this.physics.add.collider(this.player, this.groups.platforms);
 
     this.physics.add.collider(this.groups.enemies, this.level.solids);
@@ -348,12 +335,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.physics.add.collider(this.groups.vehicles, this.level.solids);
-    this.physics.add.collider(
-      this.groups.vehicles,
-      this.level.oneways,
-      undefined,
-      () => this.time.now >= this.dropThroughUntil,
-    );
+    this.physics.add.collider(this.groups.vehicles, this.level.oneways);
     this.physics.add.collider(this.groups.vehicles, this.groups.platforms);
 
     this.physics.add.overlap(this.player, this.groups.vehicles, (_p, object) => {
@@ -935,7 +917,6 @@ export class GameScene extends Phaser.Scene {
     }
     this.dying = true;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.boss = undefined;
     this.weaponCollected = false;
     this.bossDefeated = false;
@@ -987,7 +968,6 @@ export class GameScene extends Phaser.Scene {
     if (this.finished || this.dying) return;
     this.finished = true;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.boss = undefined;
     this.weaponCollected = false;
     this.bossDefeated = false;

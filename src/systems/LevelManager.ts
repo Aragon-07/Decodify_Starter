@@ -146,12 +146,9 @@ export class LevelManager {
 
       const rect = this.scene.add.rectangle(cx, cy, width, height, 0x000000, 0);
       this.scene.physics.add.existing(rect, true);
-      const body = rect.body as Phaser.Physics.Arcade.StaticBody;
       if (oneWay) {
-        // Only the top face collides: jump up through it, stand on top.
-        body.checkCollision.down = false;
-        body.checkCollision.left = false;
-        body.checkCollision.right = false;
+        // Floating bars collide on all faces so jumping from below hits the underside
+        // and players/cars must jump onto them from the sides.
         this.oneways.add(rect);
       } else {
         this.solids.add(rect);
