@@ -18,6 +18,7 @@ import { input } from '@/systems/InputManager';
 import { LevelManager } from '@/systems/LevelManager';
 import { save } from '@/systems/SaveManager';
 import { TuningPanel } from '@/ui/TuningPanel';
+import { computePlatformCarry, isStomp } from '@/utils/physics';
 import type { LevelDef, RunResult } from '@/types';
 
 export interface WorldGroups {
@@ -51,6 +52,8 @@ export class GameScene extends Phaser.Scene {
   private tuning?: TuningPanel;
   /** Last-seen platform positions, so we can compute their per-frame motion. */
   private platformPrev = new Map<MovingPlatform, { x: number; y: number }>();
+  /** Platform the player was standing on last frame, to avoid downward-motion jitter. */
+  private ridingPlatform: MovingPlatform | null = null;
 
   constructor() {
     super(SCENES.GAME);
@@ -68,6 +71,7 @@ export class GameScene extends Phaser.Scene {
     this.finished = false;
     this.dying = false;
     this.platformPrev.clear();
+    this.ridingPlatform = null;
     gameState.startLevel(def.id);
     input.clearTransient();
 
@@ -124,8 +128,10 @@ export class GameScene extends Phaser.Scene {
 
     if (this.finished || this.dying) return;
 
-    this.player.update(time, delta);
+    // Carry platform riders before player.update so downward platforms keep
+    // grounded state, coyote time, and run/idle animation stable.
     this.carryRiders();
+    this.player.update(time, delta);
 
     if (this.player.y > this.level.heightPx + 120) this.killPlayer();
   }
@@ -201,7 +207,14 @@ export class GameScene extends Phaser.Scene {
     if (!enemy.alive) return;
 
     const player = this.player;
-    const stomping = player.body.velocity.y > 40 && player.body.bottom <= enemy.body.top + 18;
+    const stomping = isStomp({
+      playerVy: player.body.velocity.y,
+      playerBottom: player.body.bottom,
+      playerPrevBottom: player.body.prev.y + player.body.height,
+      enemyTop: enemy.body.top,
+      enemyPrevTop: enemy.body.prev.y,
+      enemyHeight: enemy.body.height,
+    });
 
     if (stomping) {
       enemy.kill();
@@ -310,6 +323,7 @@ export class GameScene extends Phaser.Scene {
   private carryRiders(): void {
     const body = this.player.body;
     const seen = new Set<MovingPlatform>();
+    let nextRiding: MovingPlatform | null = null;
 
     for (const child of this.groups.platforms.getChildren()) {
       const platform = child as MovingPlatform;
@@ -321,15 +335,38 @@ export class GameScene extends Phaser.Scene {
       const dx = prev ? platform.x - prev.x : 0;
       const dy = prev ? platform.y - prev.y : 0;
       this.platformPrev.set(platform, { x: platform.x, y: platform.y });
-      if (dx === 0 && dy === 0) continue;
 
-      if (!body.blocked.down) continue;
-      if (Math.abs(body.bottom - platformBody.top) > 8) continue;
-      if (body.right <= platformBody.left || body.left >= platformBody.right) continue;
+      if (nextRiding) continue;
 
-      this.player.x += dx;
-      this.player.y += dy;
+      const carry = computePlatformCarry({
+        playerLeft: body.left,
+        playerRight: body.right,
+        playerBottom: body.bottom,
+        playerVy: body.velocity.y,
+        playerBlockedDown: body.blocked.down,
+        platformLeft: platformBody.left,
+        platformRight: platformBody.right,
+        platformTop: platformBody.top,
+        dx,
+        dy,
+        wasRiding: this.ridingPlatform === platform,
+      });
+
+      if (!carry.riding) continue;
+
+      nextRiding = platform;
+      this.player.x += carry.carryX;
+      this.player.y += carry.carryY;
+      body.x += carry.carryX;
+      body.y += carry.carryY;
+
+      if (body.velocity.y >= 0) {
+        body.velocity.y = 0;
+        body.blocked.down = true;
+      }
     }
+
+    this.ridingPlatform = nextRiding;
 
     for (const platform of this.platformPrev.keys()) {
       if (!seen.has(platform)) this.platformPrev.delete(platform);
