@@ -12,6 +12,7 @@ const DOWN_KEYS = ['ArrowDown', 'KeyS'];
 const JUMP_KEYS = ['Space', 'KeyZ', 'KeyW', 'ArrowUp'];
 const DASH_KEYS = ['ShiftLeft', 'ShiftRight', 'KeyX'];
 const INTERACT_KEYS = ['KeyE'];
+const SHOOT_KEYS = ['KeyF', 'KeyJ', 'KeyC'];
 
 const CAPTURED = new Set([
   ...LEFT_KEYS,
@@ -20,6 +21,7 @@ const CAPTURED = new Set([
   ...JUMP_KEYS,
   ...DASH_KEYS,
   ...INTERACT_KEYS,
+  ...SHOOT_KEYS,
 ]);
 
 class InputManager {
@@ -27,7 +29,8 @@ class InputManager {
   private jumpQueued = false;
   private dashQueued = false;
   private interactQueued = false;
-  private touch = { left: false, right: false, jump: false, dash: false };
+  private shootQueued = false;
+  private touch = { left: false, right: false, jump: false, dash: false, shoot: false };
 
   constructor() {
     if (typeof window === 'undefined') return;
@@ -44,6 +47,7 @@ class InputManager {
       if (JUMP_KEYS.includes(event.code)) this.jumpQueued = true;
       if (DASH_KEYS.includes(event.code)) this.dashQueued = true;
       if (INTERACT_KEYS.includes(event.code)) this.interactQueued = true;
+      if (SHOOT_KEYS.includes(event.code)) this.shootQueued = true;
     }
   };
 
@@ -56,7 +60,12 @@ class InputManager {
 
   private onBlur = (): void => {
     this.held.clear();
-    this.touch.left = this.touch.right = this.touch.jump = this.touch.dash = false;
+    this.touch.left =
+      this.touch.right =
+      this.touch.jump =
+      this.touch.dash =
+      this.touch.shoot =
+        false;
   };
 
   get left(): boolean {
@@ -104,11 +113,24 @@ class InputManager {
     return true;
   }
 
+  /**
+   * Returns true exactly once per shoot press (F, J, or C).
+   */
+  consumeShoot(): boolean {
+    if (!this.shootQueued) return false;
+    this.shootQueued = false;
+    return true;
+  }
+
+  get shootHeld(): boolean {
+    return this.touch.shoot || SHOOT_KEYS.some((k) => this.held.has(k));
+  }
   /** Called by on-screen touch buttons. */
-  setTouch(action: 'left' | 'right' | 'jump' | 'dash', down: boolean): void {
+  setTouch(action: 'left' | 'right' | 'jump' | 'dash' | 'shoot', down: boolean): void {
     this.touch[action] = down;
     if (action === 'jump' && down) this.jumpQueued = true;
     if (action === 'dash' && down) this.dashQueued = true;
+    if (action === 'shoot' && down) this.shootQueued = true;
   }
 
   /** Drop transient state between levels so a held key does not leak. */
@@ -116,6 +138,7 @@ class InputManager {
     this.jumpQueued = false;
     this.dashQueued = false;
     this.interactQueued = false;
+    this.shootQueued = false;
   }
 
   destroy(): void {

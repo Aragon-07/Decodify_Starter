@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DEPTH } from '@/config/game';
 import { TUNING } from '@/config/physics';
 import { bus } from '@/core/EventBus';
+import { TEX } from '@/core/textures';
 import { input } from '@/systems/InputManager';
 import { sound } from '@/systems/SoundManager';
 import { DashController, type DashHudState } from '@/utils/dash';
@@ -35,6 +36,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   readonly spec: PlayerSpec;
   dead = false;
+  hasWeapon = false;
+  weaponName = '';
 
   private coyote = 0;
   private buffer = 0;
@@ -46,6 +49,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private wasOnGround = false;
   private prevVy = 0;
   private lastDashHud: DashHudState | null = null;
+  private fireCooldownMs = 0;
+  private blasterSprite?: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene, x: number, y: number, spec: PlayerSpec) {
     super(scene, x, y, spec.texture, spec.anims.idle[0] ?? 0);
@@ -59,6 +64,34 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.body.setOffset(spec.body.offsetX, spec.body.offsetY);
     this.body.setCollideWorldBounds(false);
     this.play(PLAYER_ANIM.idle);
+
+    this.once('destroy', () => {
+      this.blasterSprite?.destroy();
+    });
+  }
+
+  /** Equip the Star Blaster weapon so the hero can fire energy bolts. */
+  equipWeapon(name = 'Star Blaster'): void {
+    this.hasWeapon = true;
+    this.weaponName = name;
+    if (!this.blasterSprite) {
+      this.blasterSprite = this.scene.add
+        .image(this.x + this.facing * 10, this.y + 3, TEX.weapon)
+        .setScale(0.68)
+        .setDepth(DEPTH.player + 1);
+    }
+    this.syncBlasterTransform();
+    bus.emit('weapon:acquired', { name });
+  }
+
+  /** Attempt to fire the equipped weapon; returns true when a shot fires. */
+  tryShoot(): boolean {
+    if (this.dead || !this.hasWeapon || this.fireCooldownMs > 0) return false;
+    this.fireCooldownMs = 260;
+    const dir = this.facing >= 0 ? 1 : -1;
+    sound.shoot();
+    bus.emit('player:shot', { x: this.x + dir * 16, y: this.y + 2, dir });
+    return true;
   }
 
   /** Facing direction: 1 = right, -1 = left. */
@@ -85,14 +118,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     const dt = Math.min(delta, 40) / 1000;
     const onGround = this.body.blocked.down;
+    this.fireCooldownMs = Math.max(0, this.fireCooldownMs - delta);
+
+    if (this.hasWeapon && (input.consumeShoot() || input.shootHeld)) {
+      this.tryShoot();
+    } else if (!this.hasWeapon) {
+      input.consumeShoot();
+    }
 
     if (!this.wasOnGround && onGround && this.prevVy > 120) {
       sound.land();
       bus.emit('player:landed', { x: this.x, y: this.body.bottom });
     }
 
-    // Terminal velocity is enforced here so the tuning panel can change it.
-    this.body.setMaxVelocity(Math.max(TUNING.maxRun * 2.2, TUNING.dashSpeed), TUNING.maxFall);
+    // Terminal fall velocity applies downward; upward spring launches are not clamped by maxFall.
+    const maxVy =
+      this.body.velocity.y < 0
+        ? Math.max(TUNING.maxFall, TUNING.springVelocity * 1.25)
+        : TUNING.maxFall;
+    this.body.setMaxVelocity(Math.max(TUNING.maxRun * 2.2, TUNING.dashSpeed), maxVy);
 
     // --- Phase Dash ------------------------------------------------------
     const { ended } = this.dash.step(delta, onGround);
@@ -196,8 +240,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.setAlpha(this.isInvulnerable(time) ? 0.45 + 0.25 * Math.sin(time / 55) : 1);
 
     this.emitDashState(onGround);
+    this.syncBlasterTransform();
     this.wasOnGround = onGround;
     this.prevVy = this.body.velocity.y;
+  }
+
+  private syncBlasterTransform(): void {
+    if (!this.blasterSprite) return;
+    this.blasterSprite.setVisible(!this.dead);
+    this.blasterSprite.setPosition(this.x + this.facing * 11, this.y + 3);
+    this.blasterSprite.setFlipX(this.facing < 0);
   }
 
   /** A stomp bounce. Refills the jump so chaining feels good. */
@@ -219,7 +271,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   springBounce(strength = TUNING.springVelocity): void {
     this.body.setVelocityY(-strength);
-    this.jumpCutDone = false;
+    this.jumpCutDone = true;
   }
 
   /**

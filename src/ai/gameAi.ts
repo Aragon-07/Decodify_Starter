@@ -24,6 +24,8 @@ export interface LevelContextSummary {
   hasOneway: boolean;
   hasLasers: boolean;
   hasSwitches: boolean;
+  hasBoss: boolean;
+  hasShards: boolean;
   summaryText: string;
 }
 
@@ -73,6 +75,8 @@ export function buildLevelContext(
   const hasMovingPlatforms = objectTypes.includes('platform.moving');
   const hasLasers = objectTypes.some((t) => t.includes('laser'));
   const hasSwitches = objectTypes.some((t) => t.includes('switch'));
+  const hasBoss = objectTypes.includes('boss.anchor');
+  const hasShards = objectTypes.includes('story.shard');
 
   const mechanics: string[] = [];
   if (enemyCount > 0) mechanics.push(`${enemyCount} patrolling enemies`);
@@ -81,6 +85,8 @@ export function buildLevelContext(
   if (hasMovingPlatforms) mechanics.push('moving platforms');
   if (hasOneway) mechanics.push('one-way platforms (Down/S drops through)');
   if (hasVehicle) mechanics.push('drivable Gulistan er Roadstar car (E to enter/exit)');
+  if (hasBoss) mechanics.push('Eclipse Warden final boss + Star Blaster weapon pickup (F/J/Enter)');
+  if (hasShards) mechanics.push('Lumina Gem shards');
   if (hasLasers) mechanics.push('timed lasers');
   if (hasSwitches) mechanics.push('switches');
 
@@ -107,6 +113,8 @@ export function buildLevelContext(
     hasOneway,
     hasLasers,
     hasSwitches,
+    hasBoss,
+    hasShards,
     summaryText,
   };
 }
@@ -120,6 +128,21 @@ export function buildFallbackNpcLines(
   telemetry: LevelTelemetry,
   authoredLines?: string[],
 ): string[] {
+  if (ctx.hasBoss || ctx.id === '1-4') {
+    if (telemetry.deathsOnLevel >= 2) {
+      return [
+        `${npcName}: Phase Dash (Shift/X) through the Eclipse Warden's blade volleys!`,
+        'Use the Star Blaster (F / J / Enter / Click) to shatter its shield.',
+      ];
+    }
+    return authoredLines && authoredLines.length > 0
+      ? authoredLines
+      : [
+          `${npcName}: Defeat the 4 sanctum guards to unseal the Star Blaster.`,
+          'Only the Star Blaster can bring down the Eclipse Warden!',
+        ];
+  }
+
   if (ctx.hasVehicle || ctx.id === '1-3') {
     if (telemetry.deathsOnLevel >= 2) {
       return [
@@ -167,7 +190,12 @@ export function buildFallbackNpcLines(
 export function buildFallbackHint(ctx: LevelContextSummary, telemetry: LevelTelemetry): string {
   let hint: string;
 
-  if (ctx.hasVehicle || ctx.id === '1-3') {
+  if (ctx.hasBoss || ctx.id === '1-4') {
+    hint =
+      telemetry.deathsOnLevel >= 2
+        ? 'Defeat all 4 guards to unseal the Star Blaster, then dodge boss blades & fire with F/Enter!'
+        : 'Clear the 4 sanctum guards to grab the Star Blaster (F/J/Click), then face the Eclipse Warden.';
+  } else if (ctx.hasVehicle || ctx.id === '1-3') {
     if (telemetry.deathsOnLevel >= 2) {
       hint =
         'Roadstar tip: build speed past the white SPEED bar tick to jump wide walls & ram enemies.';

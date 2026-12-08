@@ -8,6 +8,7 @@ import { Spring } from '@/entities/Spring';
 import { Spikes } from '@/entities/Spikes';
 import { tileCenter } from '@/utils/math';
 import type { GameScene } from '@/scenes/GameScene';
+import type { BossAnchor } from '@/entities/BossAnchor';
 import type { Goal } from '@/entities/Goal';
 import type { LevelDef, TileKind } from '@/types';
 
@@ -33,6 +34,8 @@ export class LevelManager {
   readonly oneways: Phaser.Physics.Arcade.StaticGroup;
 
   goal?: Goal;
+  bossAnchor?: BossAnchor;
+  shardCount = 0;
 
   private solidGrid = new Set<string>();
   private spawned: Phaser.GameObjects.GameObject[] = [];
@@ -171,6 +174,8 @@ export class LevelManager {
       this.spawned.push(object);
 
       if (spec.type === 'goal') this.goal = object as Goal;
+      if (spec.type === 'boss.anchor') this.bossAnchor = object as BossAnchor;
+      if (spec.type === 'story.shard') this.shardCount += 1;
     }
   }
 }

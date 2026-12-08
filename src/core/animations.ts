@@ -25,6 +25,17 @@ export function registerAnimations(scene: Phaser.Scene, spec: PlayerSpec): void 
     6,
     -1,
   );
+
+  create(
+    scene,
+    'sentinel-walk',
+    [
+      { key: TEX.sentinel, frame: 0 },
+      { key: TEX.sentinel, frame: 1 },
+    ],
+    7,
+    -1,
+  );
 }
 
 function create(
