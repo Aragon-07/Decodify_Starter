@@ -24,7 +24,7 @@ import type { Npc } from '@/entities/Npc';
 import type { Player } from '@/entities/Player';
 import { PlayerBullet } from '@/entities/PlayerBullet';
 import type { Spring } from '@/entities/Spring';
-import type { VehicleCar } from '@/entities/VehicleCar';
+import { VehicleCar } from '@/entities/VehicleCar';
 import { WeaponPickup } from '@/entities/WeaponPickup';
 import { EclipseWarden } from '@/entities/enemies/EclipseWarden';
 import { getLevel, nextLevel } from '@/levels/worlds';
@@ -79,12 +79,11 @@ export class GameScene extends Phaser.Scene {
   private activeCar: VehicleCar | null = null;
   /** Remaining hitstop duration in ms while physics is briefly paused. */
   private hitstopRemainingMs = 0;
-  /** Timestamp (scene time ms) until which one-way platform collision is disabled. */
-  private dropThroughUntil = 0;
   private totalLevelCoins = 0;
   private hintInFlight = false;
   private lastHintAt = 0;
   private autoHintTriggeredForDeath = -1;
+  private prefetchedHint: { text: string; source: 'live' | 'offline' } | null = null;
   private busUnsubs: Array<() => void> = [];
 
   // Boss & Gem Story state (active when level defines a boss.anchor).
@@ -121,9 +120,9 @@ export class GameScene extends Phaser.Scene {
     this.ridingPlatform = null;
     this.activeCar = null;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.hintInFlight = false;
     this.lastHintAt = 0;
+    this.prefetchedHint = null;
     this.totalLevelCoins = (def.objects ?? []).filter((o) => o.type === 'coin').length;
     this.boss = undefined;
     this.weaponCollected = false;
@@ -189,6 +188,7 @@ export class GameScene extends Phaser.Scene {
     sound.startLevelMusic(def.id, false);
     sound.setLowLifePanic(gameState.lives <= 1);
     this.hydrateNpcsWithAi();
+    this.prefetchAiHint();
 
     if (gameState.deathsOnLevel >= 2 && this.autoHintTriggeredForDeath !== gameState.deathsOnLevel) {
       this.autoHintTriggeredForDeath = gameState.deathsOnLevel;
@@ -261,11 +261,6 @@ export class GameScene extends Phaser.Scene {
       this.handleInteract();
     }
 
-    const activeRider = this.activeCar ?? this.player;
-    if (input.down && activeRider.body.blocked.down) {
-      this.dropThroughUntil = time + 180;
-    }
-
     // Carry platform riders before movement update so downward platforms keep
     // grounded state, coyote time, and animations stable.
     this.carryRiders();
@@ -307,12 +302,7 @@ export class GameScene extends Phaser.Scene {
 
   private setupCollisions(): void {
     this.physics.add.collider(this.player, this.level.solids);
-    this.physics.add.collider(
-      this.player,
-      this.level.oneways,
-      undefined,
-      () => this.time.now >= this.dropThroughUntil,
-    );
+    this.physics.add.collider(this.player, this.level.oneways);
     this.physics.add.collider(this.player, this.groups.platforms);
 
     this.physics.add.collider(this.groups.enemies, this.level.solids);
@@ -354,12 +344,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.physics.add.collider(this.groups.vehicles, this.level.solids);
-    this.physics.add.collider(
-      this.groups.vehicles,
-      this.level.oneways,
-      undefined,
-      () => this.time.now >= this.dropThroughUntil,
-    );
+    this.physics.add.collider(this.groups.vehicles, this.level.oneways);
     this.physics.add.collider(this.groups.vehicles, this.groups.platforms);
 
     this.physics.add.overlap(this.player, this.groups.vehicles, (_p, object) => {
@@ -391,8 +376,9 @@ export class GameScene extends Phaser.Scene {
       this.physics.add.overlap(this.player, this.level.goal, () => {
         this.completeLevel();
       });
-      this.physics.add.overlap(this.groups.vehicles, this.level.goal, (v) => {
-        if ((v as VehicleCar).mounted) this.completeLevel();
+      this.physics.add.overlap(this.groups.vehicles, this.level.goal, (objA, objB) => {
+        const car = objA instanceof VehicleCar ? objA : (objB as VehicleCar);
+        if (car?.mounted) this.completeLevel();
       });
     }
 
@@ -960,7 +946,6 @@ export class GameScene extends Phaser.Scene {
     }
     this.dying = true;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.boss = undefined;
     this.weaponCollected = false;
     this.bossDefeated = false;
@@ -1014,7 +999,6 @@ export class GameScene extends Phaser.Scene {
     if (this.finished || this.dying) return;
     this.finished = true;
     this.hitstopRemainingMs = 0;
-    this.dropThroughUntil = 0;
     this.boss = undefined;
     this.weaponCollected = false;
     this.bossDefeated = false;
@@ -1184,10 +1168,26 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private prefetchAiHint(): void {
+    void generateAdaptiveHint(this.levelDef, this.currentTelemetry()).then(({ hint, source }) => {
+      if (this.scene.isActive() && !this.finished) {
+        this.prefetchedHint = { text: hint, source };
+      }
+    });
+  }
+
   private async requestAdaptiveHint(manual: boolean): Promise<void> {
     if (this.finished || this.dying || this.hintInFlight) return;
     const now = this.time.now;
     if (manual && now - this.lastHintAt < 2500) return;
+
+    if (this.prefetchedHint) {
+      const cached = this.prefetchedHint;
+      this.prefetchedHint = null;
+      this.lastHintAt = now;
+      bus.emit('ai:hint', cached);
+      return;
+    }
 
     this.hintInFlight = true;
     this.lastHintAt = now;

@@ -46,6 +46,21 @@ describe('GameState level score rollback', () => {
     expect(gameState.score).toBe(250);
     expect(gameState.levelCoins).toBe(0);
   });
+
+  it('resets lives to 3 when entering a new level while preserving lives on same-level retry', () => {
+    gameState.startRun('1-1');
+    gameState.loseLife();
+    expect(gameState.lives).toBe(2);
+
+    // Same-level restart keeps remaining lives
+    gameState.startLevel('1-1');
+    expect(gameState.lives).toBe(2);
+
+    // Entering a new level restores full 3 lives
+    gameState.startLevel('1-2');
+    expect(gameState.lives).toBe(3);
+    expect(gameState.deathsOnLevel).toBe(0);
+  });
 });
 
 describe('menu shortcuts & wrapping', () => {
