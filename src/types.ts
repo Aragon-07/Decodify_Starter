@@ -77,6 +77,11 @@ export interface GameEvents {
   'game:over': { levelId: string; coins: number; score: number };
   toast: { text: string };
   'tuning:changed': { key: string; value: number };
+  'dash:changed': { ready: boolean; dashing: boolean; charge: number };
+  'audio:muted': { muted: boolean };
+  'player:jumped': { x: number; y: number };
+  'player:landed': { x: number; y: number };
+  'player:dashed': { x: number; y: number; dir: number };
 }
 
 /** Result handed to the ResultScene. */

@@ -4,6 +4,7 @@ import { bus } from '@/core/EventBus';
 import { TEX } from '@/core/textures';
 import { getLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
+import { sound } from '@/systems/SoundManager';
 import { TouchControls } from '@/ui/TouchControls';
 
 /**
@@ -16,6 +17,9 @@ export class HudScene extends Phaser.Scene {
   private coinsText!: Phaser.GameObjects.Text;
   private scoreText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
+  private dashLabel!: Phaser.GameObjects.Text;
+  private dashFill!: Phaser.GameObjects.Rectangle;
+  private muteText!: Phaser.GameObjects.Text;
   private toast!: Phaser.GameObjects.Text;
   private touch?: TouchControls;
   private unsubscribers: Array<() => void> = [];
@@ -47,6 +51,23 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(DEPTH.hud);
 
+    this.dashLabel = this.add
+      .text(266, 17, 'DASH', { fontFamily: GAME.MONO, fontSize: '11px', color: '#7ef2d0' })
+      .setOrigin(0, 0.5)
+      .setDepth(DEPTH.hud);
+
+    this.add
+      .rectangle(266, 33, 76, 8, 0x1e293b, 0.95)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud);
+
+    this.dashFill = this.add
+      .rectangle(266, 33, 76, 8, 0x63f5ff, 1)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1);
+
     this.add
       .text(GAME.WIDTH / 2, 16, level?.name ?? '', {
         fontFamily: GAME.FONT,
@@ -58,9 +79,20 @@ export class HudScene extends Phaser.Scene {
       .setShadow(0, 2, '#00000088', 3);
 
     this.livesText = this.add
-      .text(GAME.WIDTH - 62, 27, '', { fontFamily: GAME.FONT, fontSize: '20px', color: '#ff8ba5' })
+      .text(GAME.WIDTH - 96, 27, '', { fontFamily: GAME.FONT, fontSize: '20px', color: '#ff8ba5' })
       .setOrigin(1, 0.5)
       .setDepth(DEPTH.hud);
+
+    this.muteText = this.add
+      .text(GAME.WIDTH - 62, 27, '', {
+        fontFamily: GAME.MONO,
+        fontSize: '13px',
+        color: '#dbe7ff',
+      })
+      .setOrigin(0.5)
+      .setDepth(DEPTH.hud)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => sound.toggleMute());
 
     this.add
       .text(GAME.WIDTH - 24, 27, '❚❚', {
@@ -88,11 +120,15 @@ export class HudScene extends Phaser.Scene {
       .setAlpha(0);
 
     this.refreshStats();
+    this.refreshDash({ ready: true, dashing: false, charge: 1 });
+    this.refreshMute(sound.muted);
 
     this.unsubscribers.push(
       bus.on('coins:changed', () => this.refreshStats()),
       bus.on('score:changed', () => this.refreshStats()),
       bus.on('lives:changed', () => this.refreshStats()),
+      bus.on('dash:changed', (state) => this.refreshDash(state)),
+      bus.on('audio:muted', ({ muted }) => this.refreshMute(muted)),
       bus.on('toast', ({ text }) => this.showToast(text)),
     );
 
@@ -118,6 +154,25 @@ export class HudScene extends Phaser.Scene {
     const filled = '♥'.repeat(gameState.lives);
     const empty = '♡'.repeat(Math.max(0, 3 - gameState.lives));
     this.livesText.setText(filled + empty);
+  }
+
+  private refreshDash(state: { ready: boolean; dashing: boolean; charge: number }): void {
+    this.dashFill.width = Math.round(76 * Math.max(0, Math.min(1, state.charge)));
+    if (state.dashing) {
+      this.dashFill.setFillStyle(0xffffff, 1);
+      this.dashLabel.setColor('#ffffff');
+    } else if (state.ready) {
+      this.dashFill.setFillStyle(0x63f5ff, 1);
+      this.dashLabel.setColor('#7ef2d0');
+    } else {
+      this.dashFill.setFillStyle(0x4a6fa5, 0.9);
+      this.dashLabel.setColor('#94a3b8');
+    }
+  }
+
+  private refreshMute(muted: boolean): void {
+    this.muteText.setText(muted ? 'MUTE' : 'SFX');
+    this.muteText.setColor(muted ? '#94a3b8' : '#7ef2d0');
   }
 
   private showToast(text: string): void {

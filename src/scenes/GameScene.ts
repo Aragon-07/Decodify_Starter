@@ -17,6 +17,7 @@ import { gameState } from '@/systems/GameState';
 import { input } from '@/systems/InputManager';
 import { LevelManager } from '@/systems/LevelManager';
 import { save } from '@/systems/SaveManager';
+import { sound } from '@/systems/SoundManager';
 import { TuningPanel } from '@/ui/TuningPanel';
 import { computePlatformCarry, isStomp } from '@/utils/physics';
 import type { LevelDef, RunResult } from '@/types';
@@ -54,6 +55,9 @@ export class GameScene extends Phaser.Scene {
   private platformPrev = new Map<MovingPlatform, { x: number; y: number }>();
   /** Platform the player was standing on last frame, to avoid downward-motion jitter. */
   private ridingPlatform: MovingPlatform | null = null;
+  /** Remaining hitstop duration in ms while physics is briefly paused. */
+  private hitstopRemainingMs = 0;
+  private busUnsubs: Array<() => void> = [];
 
   constructor() {
     super(SCENES.GAME);
@@ -72,6 +76,8 @@ export class GameScene extends Phaser.Scene {
     this.dying = false;
     this.platformPrev.clear();
     this.ridingPlatform = null;
+    this.hitstopRemainingMs = 0;
+    this.physics.world?.resume();
     gameState.startLevel(def.id);
     input.clearTransient();
 
@@ -113,7 +119,19 @@ export class GameScene extends Phaser.Scene {
 
     this.bindKeys();
 
+    this.busUnsubs.push(
+      bus.on('player:jumped', ({ x, y }) => this.dustBurst(x, y, 5)),
+      bus.on('player:landed', ({ x, y }) => this.dustBurst(x, y, 7)),
+      bus.on('player:dashed', ({ x, y, dir }) => {
+        this.dashBurst(x, y, dir);
+        this.cameras.main.shake(55, 0.0025);
+      }),
+    );
+
     this.events.once('shutdown', () => {
+      this.busUnsubs.forEach((off) => off());
+      this.busUnsubs = [];
+      this.hitstopRemainingMs = 0;
       this.scene.stop(SCENES.HUD);
       this.tuning?.destroy();
       this.tuning = undefined;
@@ -127,6 +145,12 @@ export class GameScene extends Phaser.Scene {
     this.physics.world.gravity.y = TUNING.gravity;
 
     if (this.finished || this.dying) return;
+
+    if (this.hitstopRemainingMs > 0) {
+      this.hitstopRemainingMs = Math.max(0, this.hitstopRemainingMs - delta);
+      if (this.hitstopRemainingMs > 0) return;
+      this.physics.world?.resume();
+    }
 
     // Carry platform riders before player.update so downward platforms keep
     // grounded state, coyote time, and run/idle animation stable.
@@ -189,6 +213,9 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-R', () => {
       if (!this.finished) this.scene.restart({ levelId: this.levelDef.id });
     });
+    this.input.keyboard?.on('keydown-M', () => {
+      sound.toggleMute();
+    });
     this.input.keyboard?.on('keydown-BACKTICK', () => {
       if (!this.tuning) this.tuning = new TuningPanel(this);
       this.tuning.toggle();
@@ -200,7 +227,8 @@ export class GameScene extends Phaser.Scene {
   private handleCoin(coin: Coin): void {
     if (!coin.collect()) return;
     gameState.addCoin();
-    this.burst(coin.x, coin.y, 0xffd166, 6);
+    sound.coin();
+    this.burst(coin.x, coin.y, 0xffd166, 7);
   }
 
   private handleEnemy(enemy: Enemy): void {
@@ -220,14 +248,22 @@ export class GameScene extends Phaser.Scene {
       enemy.kill();
       player.bounce();
       gameState.addScore(enemy.points);
-      this.burst(enemy.x, enemy.y, 0x9a6cff, 8);
-      this.cameras.main.shake(70, 0.0035);
+      sound.stomp();
+      this.burst(enemy.x, enemy.y, 0x9a6cff, 10);
+      this.cameras.main.shake(80, 0.004);
+      this.triggerHitstop(45);
       return;
     }
 
     if (!player.hurt(enemy.x, this.time.now)) return;
-    this.burst(player.x, player.y, 0xff6b6b, 5);
-    if (!gameState.loseLife()) this.gameOver();
+    sound.hurt();
+    this.burst(player.x, player.y, 0xff6b6b, 8);
+    this.cameras.main.shake(110, 0.006);
+    if (!gameState.loseLife()) {
+      this.gameOver();
+    } else {
+      this.triggerHitstop(50);
+    }
   }
 
   private handleSpring(spring: Spring): void {
@@ -236,7 +272,8 @@ export class GameScene extends Phaser.Scene {
     if (player.body.velocity.y < -50 || !spring.canTrigger()) return;
     spring.trigger();
     player.springBounce();
-    this.burst(spring.x, spring.y - 8, 0xff8ba5, 6);
+    sound.spring();
+    this.burst(spring.x, spring.y - 8, 0xff8ba5, 7);
   }
 
   /* ------------------------------------------------------------- state */
@@ -244,8 +281,11 @@ export class GameScene extends Phaser.Scene {
   private killPlayer(): void {
     if (this.dying || this.finished) return;
     this.dying = true;
+    this.hitstopRemainingMs = 0;
+    this.physics.world?.resume();
 
     this.player.kill();
+    sound.hurt();
     const alive = gameState.loseLife();
     this.cameras.main.shake(140, 0.009);
 
@@ -263,6 +303,9 @@ export class GameScene extends Phaser.Scene {
   private completeLevel(): void {
     if (this.finished || this.dying) return;
     this.finished = true;
+    this.hitstopRemainingMs = 0;
+    this.physics.world?.resume();
+    sound.goal();
 
     this.player.body.setVelocity(0, 0);
     this.player.body.enable = false;
@@ -374,6 +417,45 @@ export class GameScene extends Phaser.Scene {
   }
 
   /* ------------------------------------------------------------ effects */
+
+  private triggerHitstop(durationMs: number): void {
+    if (this.finished || this.dying || !this.physics.world) return;
+    this.hitstopRemainingMs = durationMs;
+    this.physics.world.pause();
+  }
+
+  private dustBurst(x: number, y: number, quantity: number): void {
+    const emitter = this.add.particles(x, y, TEX.particle, {
+      speed: { min: 35, max: 110 },
+      angle: { min: 185, max: 355 },
+      lifespan: 260,
+      gravityY: 180,
+      scale: { start: 0.75, end: 0 },
+      alpha: { start: 0.75, end: 0 },
+      tint: 0xdbe7ff,
+      emitting: false,
+    });
+    emitter.setDepth(DEPTH.effects);
+    emitter.explode(quantity);
+    this.time.delayedCall(340, () => emitter.destroy());
+  }
+
+  private dashBurst(x: number, y: number, dir: number): void {
+    const angle = dir > 0 ? { min: 150, max: 210 } : { min: -30, max: 30 };
+    const emitter = this.add.particles(x, y, TEX.particle, {
+      speed: { min: 90, max: 230 },
+      angle,
+      lifespan: 240,
+      gravityY: 0,
+      scale: { start: 1, end: 0 },
+      alpha: { start: 0.9, end: 0 },
+      tint: 0x63f5ff,
+      emitting: false,
+    });
+    emitter.setDepth(DEPTH.effects);
+    emitter.explode(10);
+    this.time.delayedCall(320, () => emitter.destroy());
+  }
 
   private burst(x: number, y: number, tint: number, quantity: number): void {
     const emitter = this.add.particles(x, y, TEX.particle, {

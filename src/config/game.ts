@@ -43,3 +43,4 @@ export const SCENES = {
 
 export const SAVE_KEY = 'decodify.save.v1';
 export const TUNING_KEY = 'decodify.tuning.v1';
+export const MUTE_KEY = 'decodify.muted.v1';

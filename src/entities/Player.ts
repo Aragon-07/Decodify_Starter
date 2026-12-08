@@ -1,7 +1,10 @@
 import Phaser from 'phaser';
 import { DEPTH } from '@/config/game';
 import { TUNING } from '@/config/physics';
+import { bus } from '@/core/EventBus';
 import { input } from '@/systems/InputManager';
+import { sound } from '@/systems/SoundManager';
+import { DashController, type DashHudState } from '@/utils/dash';
 import { approach } from '@/utils/math';
 import type { PlayerSpec } from '@/content/player';
 
@@ -38,6 +41,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private jumpCutDone = true;
   private invulnUntil = 0;
   private facing = 1;
+  private dash = new DashController();
+  private afterimageTimer = 0;
+  private wasOnGround = false;
+  private prevVy = 0;
+  private lastDashHud: DashHudState | null = null;
 
   constructor(scene: Phaser.Scene, x: number, y: number, spec: PlayerSpec) {
     super(scene, x, y, spec.texture, spec.anims.idle[0] ?? 0);
@@ -58,6 +66,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.facing;
   }
 
+  get isDashing(): boolean {
+    return this.dash.isDashing;
+  }
+
+  /** Refresh the mid-air Phase Dash charge and clear cooldown (e.g. Dash Reset Node). */
+  resetDash(): void {
+    this.dash.reset();
+    this.emitDashState(this.body.blocked.down);
+  }
+
   isInvulnerable(time: number): boolean {
     return time < this.invulnUntil;
   }
@@ -68,8 +86,61 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const dt = Math.min(delta, 40) / 1000;
     const onGround = this.body.blocked.down;
 
+    if (!this.wasOnGround && onGround && this.prevVy > 120) {
+      sound.land();
+      bus.emit('player:landed', { x: this.x, y: this.body.bottom });
+    }
+
     // Terminal velocity is enforced here so the tuning panel can change it.
-    this.body.setMaxVelocity(TUNING.maxRun * 2.2, TUNING.maxFall);
+    this.body.setMaxVelocity(Math.max(TUNING.maxRun * 2.2, TUNING.dashSpeed), TUNING.maxFall);
+
+    // --- Phase Dash ------------------------------------------------------
+    const { ended } = this.dash.step(delta, onGround);
+    if (ended) {
+      this.body.setAllowGravity(true);
+      this.body.setVelocityX(
+        this.dash.direction * Math.min(Math.abs(this.body.velocity.x), TUNING.maxRun * 1.15),
+      );
+    }
+
+    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    if (input.consumeDash()) {
+      const dashDir: -1 | 1 = dir !== 0 ? (dir > 0 ? 1 : -1) : this.facing >= 0 ? 1 : -1;
+      if (this.dash.tryStart(dashDir, onGround, TUNING.dashDurationMs, TUNING.dashCooldownMs)) {
+        this.facing = dashDir;
+        this.setFlipX(dashDir < 0);
+        this.body.setAllowGravity(false);
+        this.body.setVelocity(dashDir * TUNING.dashSpeed, 0);
+        this.afterimageTimer = 0;
+        this.spawnAfterimage();
+        sound.dash();
+        bus.emit('player:dashed', { x: this.x, y: this.y, dir: dashDir });
+      }
+    }
+
+    if (this.dash.isDashing) {
+      const hitWall =
+        (this.dash.direction > 0 && this.body.blocked.right) ||
+        (this.dash.direction < 0 && this.body.blocked.left);
+      if (hitWall) {
+        this.dash.cancel();
+        this.body.setAllowGravity(true);
+      } else {
+        this.body.setAllowGravity(false);
+        this.body.setVelocity(this.dash.direction * TUNING.dashSpeed, 0);
+        this.afterimageTimer += delta;
+        if (this.afterimageTimer >= 28) {
+          this.afterimageTimer = 0;
+          this.spawnAfterimage();
+        }
+        this.setAlpha(this.isInvulnerable(time) ? 0.45 + 0.25 * Math.sin(time / 55) : 1);
+        this.emitDashState(onGround);
+        this.wasOnGround = onGround;
+        this.prevVy = this.body.velocity.y;
+        return;
+      }
+    }
 
     // --- coyote time + jump buffer -------------------------------------
     this.coyote = onGround ? TUNING.coyoteMs : Math.max(0, this.coyote - delta);
@@ -77,7 +148,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     else this.buffer = Math.max(0, this.buffer - delta);
 
     // --- horizontal movement -------------------------------------------
-    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const target = dir * TUNING.maxRun;
     const accel = onGround ? (dir !== 0 ? TUNING.runAccel : TUNING.runDecel) : TUNING.airAccel;
     this.body.setVelocityX(approach(this.body.velocity.x, target, accel * dt));
@@ -96,9 +166,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.buffer = 0;
         this.coyote = 0;
         this.jumpCutDone = false;
+        sound.jump();
+        bus.emit('player:jumped', { x: this.x, y: this.body.bottom });
       } else if (this.tryAirJump()) {
         this.buffer = 0;
         this.jumpCutDone = false;
+        sound.jump();
+        bus.emit('player:jumped', { x: this.x, y: this.body.bottom });
       }
     }
 
@@ -120,6 +194,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // --- invulnerability blink -------------------------------------------
     this.setAlpha(this.isInvulnerable(time) ? 0.45 + 0.25 * Math.sin(time / 55) : 1);
+
+    this.emitDashState(onGround);
+    this.wasOnGround = onGround;
+    this.prevVy = this.body.velocity.y;
   }
 
   /** A stomp bounce. Refills the jump so chaining feels good. */
@@ -150,6 +228,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   hurt(fromX: number, time: number): boolean {
     if (this.dead || this.isInvulnerable(time)) return false;
 
+    if (this.dash.isDashing) {
+      this.dash.cancel();
+      this.body.setAllowGravity(true);
+    }
+
     this.invulnUntil = time + TUNING.invulnMs;
     const away = this.x < fromX ? -1 : 1;
     this.body.setVelocity(away * TUNING.knockbackX, -TUNING.knockbackY);
@@ -164,6 +247,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   kill(): void {
     if (this.dead) return;
     this.dead = true;
+    this.dash.cancel();
     this.body.checkCollision.none = true;
     this.body.setVelocity(0, -260);
     this.body.setAllowGravity(true);
@@ -176,5 +260,38 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       duration: 550,
       delay: 120,
     });
+  }
+
+  private spawnAfterimage(): void {
+    const ghost = this.scene.add
+      .sprite(this.x, this.y, this.texture.key, this.frame.name)
+      .setFlipX(this.flipX)
+      .setDepth(DEPTH.player - 1)
+      .setTint(0x63f5ff)
+      .setAlpha(0.55);
+
+    this.scene.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      scaleX: 0.92,
+      scaleY: 0.92,
+      duration: 180,
+      onComplete: () => ghost.destroy(),
+    });
+  }
+
+  private emitDashState(onGround: boolean): void {
+    const next = this.dash.getHudState(onGround, TUNING.dashCooldownMs);
+    const prev = this.lastDashHud;
+    if (
+      prev &&
+      prev.ready === next.ready &&
+      prev.dashing === next.dashing &&
+      Math.abs(prev.charge - next.charge) < 0.02
+    ) {
+      return;
+    }
+    this.lastDashHud = next;
+    bus.emit('dash:changed', next);
   }
 }
