@@ -1,9 +1,15 @@
 import Phaser from 'phaser';
 import { DEPTH, GAME, SCENES } from '@/config/game';
+import {
+  BANGLA_GAMEOVER_LINES,
+  BANGLA_VICTORY_LINES,
+  pickFunny,
+} from '@/content/banglaComedy';
 import { bus } from '@/core/EventBus';
 import { getLevel, nextLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
 import { save } from '@/systems/SaveManager';
+import { sound } from '@/systems/SoundManager';
 import { Button } from '@/ui/Button';
 import { wrapMenuIndex } from '@/utils/menu';
 import type { RunResult } from '@/types';
@@ -63,11 +69,26 @@ export class ResultScene extends Phaser.Scene {
         .text(
           GAME.WIDTH / 2,
           194,
-          'The Eclipse Warden is defeated and the Lumina Gems shine once more!',
+          'KHELA SHESH MAMA! All Lumina Gems back — Chacha er tea stall celebrates!',
           {
             fontFamily: GAME.FONT,
             fontSize: '15px',
             color: '#7ef2d0',
+            align: 'center',
+          },
+        )
+        .setOrigin(0.5)
+        .setDepth(DEPTH.overlay);
+    } else {
+      this.add
+        .text(
+          GAME.WIDTH / 2,
+          194,
+          complete ? pickFunny(BANGLA_VICTORY_LINES) : pickFunny(BANGLA_GAMEOVER_LINES),
+          {
+            fontFamily: GAME.FONT,
+            fontSize: '15px',
+            color: complete ? '#ffe9a8' : '#ffd6e0',
             align: 'center',
           },
         )
@@ -207,20 +228,24 @@ export class ResultScene extends Phaser.Scene {
   }
 
   private move(delta: number): void {
+    sound.menuMove();
     this.select(wrapMenuIndex(this.selected, delta, this.buttons.length));
   }
 
   private startNext(levelId: string): void {
+    sound.menuConfirm();
     gameState.startLevel(levelId);
     this.scene.start(SCENES.GAME, { levelId });
   }
 
   private retry(): void {
+    sound.menuConfirm();
     gameState.startRun(this.result.levelId);
     this.scene.start(SCENES.GAME, { levelId: this.result.levelId });
   }
 
   private toSelect(): void {
+    sound.menuConfirm();
     bus.emit('toast', { text: '' });
     gameState.reset();
     this.scene.start(SCENES.LEVEL_SELECT);

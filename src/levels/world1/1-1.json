@@ -13,7 +13,7 @@
     "^": "spike",
     "S": "spring"
   },
-  "hint": "Move with A / D or the arrow keys. Jump with Space. Land on enemies to stomp them.",
+  "hint": "Cholen Mama! Move with A / D, jump with Space, stomp enemies for DHISHUM!",
   "map": [
     "................................................................",
     "................................................................",
@@ -34,6 +34,17 @@
     "####################....################....####################"
   ],
   "objects": [
+    {
+      "type": "npc.keeper",
+      "x": 5,
+      "y": 14,
+      "name": "Cha-Wala",
+      "lines": [
+        "Ek cup lal cha khaba mama? Free te motivation nao!",
+        "Shamner purple gula boro boka — mathar upor laaf dao!",
+        "Shift/X chaple rickshaw-er moto turbo dash hoy!"
+      ]
+    },
     {
       "type": "coin",
       "x": 4,

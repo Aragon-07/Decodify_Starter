@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { DEPTH, GAME } from '@/config/game';
+import { BANGLA_POPUPS, pickFunny } from '@/content/banglaComedy';
 import { bus } from '@/core/EventBus';
 import { TEX } from '@/core/textures';
 import { BossProjectile } from '@/entities/BossProjectile';
@@ -198,7 +199,7 @@ export class EclipseWarden extends Phaser.Physics.Arcade.Sprite {
       this.telegraphRemainingMs = cfg.telegraphMs;
       this.setFrame(2);
       sound.laserWarn();
-      this.callout('!', '#ff6b9d');
+      this.callout(pickFunny(BANGLA_POPUPS.bossAttack), '#ff6b9d');
     }
   }
 
@@ -210,6 +211,9 @@ export class EclipseWarden extends Phaser.Physics.Arcade.Sprite {
     this.hitFlashMs = 110;
     this.setTintFill(0xffffff);
     sound.bossHit();
+    if (this.hp > 0) {
+      this.callout(pickFunny(BANGLA_POPUPS.bossHit), '#ffe9a8');
+    }
 
     const nextLevel = bossLevelForHp(this.hp, this.maxHp);
     if (this.hp > 0 && nextLevel > this.bossLevel) {
@@ -217,9 +221,11 @@ export class EclipseWarden extends Phaser.Physics.Arcade.Sprite {
       this.levelTag.setText(`LVL ${this.bossLevel}`);
       this.updateAuraForLevel();
       sound.bossLevelUp();
-      this.callout(`LVL ${this.bossLevel}!`, '#ffd166');
+      sound.setBossLevel(this.bossLevel);
+      if (this.bossLevel >= 3) sound.deshiHorn();
+      this.callout(`LVL ${this.bossLevel}! ${pickFunny(BANGLA_POPUPS.bossLevelUp)}`, '#ffd166');
       bus.emit('toast', {
-        text: `${this.bossName} powered up to Level ${this.bossLevel}!`,
+        text: `${this.bossName} Level ${this.bossLevel} — Eibar asol khela mama!`,
       });
     }
 
@@ -264,7 +270,7 @@ export class EclipseWarden extends Phaser.Physics.Arcade.Sprite {
     this.dodgeCooldownMs = cooldownMs;
     this.dodgeToggle = !this.dodgeToggle;
     sound.bossDodge();
-    this.callout('DODGE!', '#7ef2d0');
+    this.callout(pickFunny(BANGLA_POPUPS.bossDodge), '#7ef2d0');
 
     const ghost = this.scene.add
       .sprite(this.x, this.y, TEX.boss, 1)
@@ -381,8 +387,15 @@ export class EclipseWarden extends Phaser.Physics.Arcade.Sprite {
 
     this.scene.tweens.add({
       targets: label,
-      y: label.y - 18,
+      y: label.y - 24,
+      duration: 750,
+      ease: 'Cubic.easeOut',
+    });
+
+    this.scene.tweens.add({
+      targets: label,
       alpha: 0,
+      delay: 700,
       duration: 450,
       onComplete: () => label.destroy(),
     });

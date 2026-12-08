@@ -7,6 +7,7 @@ import { createBackground } from '@/core/background';
 import { createGameTextures } from '@/core/textures';
 import { PLAYER_SPEC } from '@/content/player';
 import { save } from '@/systems/SaveManager';
+import { sound } from '@/systems/SoundManager';
 import { Button } from '@/ui/Button';
 import { wrapMenuIndex } from '@/utils/menu';
 
@@ -90,6 +91,7 @@ export class TitleScene extends Phaser.Scene {
     this.actions = [];
     this.selected = 0;
     this.resetArmed = false;
+    sound.startMenuMusic();
 
     const theme = resolveTheme('meadow');
     createBackground(this, theme, GAME.WIDTH);
@@ -108,7 +110,7 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setShadow(0, 6, '#00000055', 12);
 
-    this.add
+     this.add
       .text(centerX, 196, 'a platformer starter kit', {
         fontFamily: GAME.FONT,
         fontSize: '20px',
@@ -178,10 +180,12 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private move(delta: number): void {
+    sound.menuMove();
     this.select(wrapMenuIndex(this.selected, delta, this.buttons.length));
   }
 
   private activateSelected(): void {
+    sound.menuConfirm();
     this.actions[this.selected]?.();
   }
 

@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { DEPTH, GAME, SCENES } from '@/config/game';
+import { BANGLA_PAUSE_LINES, pickFunny } from '@/content/banglaComedy';
 import { Button } from '@/ui/Button';
 import { gameState } from '@/systems/GameState';
 import { input } from '@/systems/InputManager';
+import { sound } from '@/systems/SoundManager';
 import { wrapMenuIndex } from '@/utils/menu';
 
 /** Pause overlay. Runs above the frozen game scene. */
@@ -19,6 +21,7 @@ export class PauseScene extends Phaser.Scene {
   create(data: { levelId?: string }): void {
     this.levelId = data.levelId ?? '1-1';
     input.clearTransient();
+    sound.setMusicPaused(true);
 
     this.add
       .rectangle(0, 0, GAME.WIDTH, GAME.HEIGHT, 0x05080d, 0.72)
@@ -27,13 +30,22 @@ export class PauseScene extends Phaser.Scene {
       .setDepth(DEPTH.overlay - 1);
 
     this.add
-      .text(GAME.WIDTH / 2, 132, 'PAUSED', {
+      .text(GAME.WIDTH / 2, 120, 'PAUSED', {
         fontFamily: GAME.FONT,
         fontSize: '52px',
         fontStyle: 'bold',
         color: '#ffffff',
         stroke: '#0b1220',
         strokeThickness: 8,
+      })
+      .setOrigin(0.5)
+      .setDepth(DEPTH.overlay);
+
+    this.add
+      .text(GAME.WIDTH / 2, 168, pickFunny(BANGLA_PAUSE_LINES), {
+        fontFamily: GAME.FONT,
+        fontSize: '15px',
+        color: '#ffe9a8',
       })
       .setOrigin(0.5)
       .setDepth(DEPTH.overlay);
@@ -80,15 +92,20 @@ export class PauseScene extends Phaser.Scene {
   }
 
   private move(delta: number): void {
+    sound.menuMove();
     this.select(wrapMenuIndex(this.selected, delta, this.buttons.length));
   }
 
   private resume(): void {
+    sound.menuConfirm();
+    sound.setMusicPaused(false);
     this.scene.resume(SCENES.GAME);
     this.scene.stop();
   }
 
   private restart(): void {
+    sound.menuConfirm();
+    sound.setMusicPaused(false);
     gameState.rollbackLevel();
     const manager = this.scene.manager;
     manager.stop(SCENES.PAUSE);
@@ -98,6 +115,8 @@ export class PauseScene extends Phaser.Scene {
   }
 
   private quit(): void {
+    sound.menuConfirm();
+    sound.stopMusic();
     const manager = this.scene.manager;
     manager.stop(SCENES.PAUSE);
     manager.stop(SCENES.HUD);

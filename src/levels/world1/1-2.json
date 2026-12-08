@@ -13,7 +13,7 @@
     "^": "spike",
     "S": "spring"
   },
-  "hint": "Springs launch you higher. Ride the moving platform over the gap.",
+  "hint": "Ure baba! Springs launch you high — cholen moving stick e daray thaki!",
   "map": [
     "........................................................................",
     "........................................................................",
@@ -38,11 +38,11 @@
       "type": "npc.keeper",
       "x": 5,
       "y": 14,
-      "name": "Keeper",
+      "name": "Choto Mama",
       "lines": [
-        "Welcome to the workshop!",
-        "Open src/content/index.ts to add your own rules.",
-        "The spring over there is very proud of itself."
+        "Bhai, ei moving stick ta Jamuna Bridge er cheyeo smooth!",
+        "Spring ta dekhso? Oi ta Gulistan flyover er cheyeo uchu!",
+        "Cholen mama, cha nasta sesh kore shamne jao!"
       ]
     },
     {
