@@ -27,6 +27,14 @@ async function activeScenes(page: Page): Promise<string[]> {
 }
 
 async function bootToTitle(page: Page): Promise<void> {
+  // Stub /llm so offline E2E runs exercise the AI fallback path without proxy 502 noise.
+  await page.route('**/llm/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '{"choices":[]}',
+    }),
+  );
   await page.goto('/');
   await page.waitForFunction(() => {
     const game = (window as { __DECODIFY__?: { isBooted?: boolean } }).__DECODIFY__;
@@ -122,14 +130,14 @@ test('1-3 boss level: clearing regular enemies drops weapon, next frame boss arr
   await page.keyboard.press('Enter');
   await page.waitForTimeout(450);
   expect(await activeScenes(page)).toContain('LevelSelect');
-  // Unlock all levels with U and quick-launch level 3 (1-3) with Digit3.
+  // Unlock all levels with U and quick-launch level 4 (Eclipse Sanctum) with Digit4.
   await page.keyboard.press('u');
   await page.waitForFunction(() => {
     const save = JSON.parse(localStorage.getItem('decodify.save.v1') ?? 'null');
-    return Array.isArray(save?.unlocked) && save.unlocked.length >= 3;
+    return Array.isArray(save?.unlocked) && save.unlocked.length >= 4;
   });
   await page.waitForTimeout(400);
-  await page.keyboard.press('Digit3');
+  await page.keyboard.press('Digit4');
 
   await page.waitForFunction(
     () => {
@@ -241,10 +249,10 @@ test('spring launches player in 1-3 and losing all 3 lives shows Game Over scree
   await page.keyboard.press('u');
   await page.waitForFunction(() => {
     const save = JSON.parse(localStorage.getItem('decodify.save.v1') ?? 'null');
-    return Array.isArray(save?.unlocked) && save.unlocked.length >= 3;
+    return Array.isArray(save?.unlocked) && save.unlocked.length >= 4;
   });
   await page.waitForTimeout(400);
-  await page.keyboard.press('Digit3');
+  await page.keyboard.press('Digit4');
 
   await page.waitForFunction(
     () => {
@@ -295,5 +303,130 @@ test('spring launches player in 1-3 and losing all 3 lives shows Game Over scree
     return game.scene.getScene('Result')?.result?.outcome ?? null;
   });
   expect(outcome).toBe('gameover');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('arrow keys work in Title, LevelSelect, and Pause menus, Pause buttons are full opacity, one-way sticks align flush, and moving stick keeps player still', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await bootToTitle(page);
+
+  // 1. Arrow keys on Title menu
+  await page.keyboard.press('ArrowDown');
+  const titleAfterDown = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Title').selected;
+  });
+  expect(titleAfterDown).toBe(1);
+  await page.keyboard.press('ArrowUp');
+  const titleAfterUp = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Title').selected;
+  });
+  expect(titleAfterUp).toBe(0);
+
+  // 2. Enter -> LevelSelect, unlock all, test arrow keys on LevelSelect
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(450);
+  expect(await activeScenes(page)).toContain('LevelSelect');
+
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(80);
+  const levelSelectAfterRight = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('LevelSelect').selected;
+  });
+  expect(levelSelectAfterRight).toBe(1);
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(80);
+  const levelSelectAfterLeft = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('LevelSelect').selected;
+  });
+  expect(levelSelectAfterLeft).toBe(0);
+
+  // Start 1-1 and check one-way static stick alignment (y * 32 + 7)
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(600);
+  expect(await activeScenes(page)).toContain('Game');
+
+  const onewayTop = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const oneway = scene.level.oneways.getChildren()[0];
+    return oneway.body.top;
+  });
+  // Row 12 in 1-1.json: 12 * 32 + 7 = 391 (flush with drawn plank, not 384)
+  expect(onewayTop).toBe(12 * 32 + 7);
+
+  // 3. Open Pause menu, verify arrow keys and full opacity/depth of all 3 buttons
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await activeScenes(page)).toContain('Pause');
+
+  const pauseButtonsOk = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const pause = game.scene.getScene('Pause');
+    return (
+      pause.buttons.length === 3 &&
+      pause.buttons.every((b: any) => b.alpha === 1 && b.depth >= 200)
+    );
+  });
+  expect(pauseButtonsOk).toBe(true);
+
+  await page.keyboard.press('ArrowDown');
+  const pauseAfterDown = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Pause').selected;
+  });
+  expect(pauseAfterDown).toBe(1);
+
+  await page.keyboard.press('ArrowUp');
+  const pauseAfterUp = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Pause').selected;
+  });
+  expect(pauseAfterUp).toBe(0);
+
+  // 4. Jump to 1-2 and verify player stays horizontally still on moving platform
+  await page.keyboard.press('q');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('u');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('Digit2');
+  await page.waitForFunction(
+    () => {
+      const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+      const scene = game?.scene.getScene('Game');
+      return game?.scene.isActive('Game') && scene?.levelDef?.id === '1-2';
+    },
+    null,
+    { timeout: 8000 },
+  );
+
+  const startPos = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const platform = scene.groups.platforms.getChildren()[0];
+    scene.player.body.reset(platform.x, platform.body.top - 16);
+    scene.player.body.setVelocity(0, 0);
+    return { playerX: scene.player.x, platformX: platform.x };
+  });
+
+  await page.waitForTimeout(350);
+
+  const endPos = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const platform = scene.groups.platforms.getChildren()[0];
+    return { playerX: scene.player.x, platformX: platform.x };
+  });
+
+  // Platform moved horizontally, and player moved at the exact same speed (zero relative drift).
+  expect(Math.abs(endPos.platformX - startPos.platformX)).toBeGreaterThan(10);
+  expect(
+    Math.abs((endPos.playerX - endPos.platformX) - (startPos.playerX - startPos.platformX)),
+  ).toBeLessThan(1);
   expect(errors, errors.join('\n')).toEqual([]);
 });

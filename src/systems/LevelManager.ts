@@ -137,9 +137,14 @@ export class LevelManager {
       const count = endExclusive - runStart;
       const width = count * this.tileSize;
       const cx = runStart * this.tileSize + width / 2;
-      const cy = y * this.tileSize + this.tileSize / 2;
+      // Align one-way collider top with the drawn plank (y=6 in 32px tile) so
+      // the hero's feet stand flush on the stick instead of floating above it.
+      const height = oneWay ? 12 : this.tileSize;
+      const cy = oneWay
+        ? y * this.tileSize + 7 + height / 2
+        : y * this.tileSize + this.tileSize / 2;
 
-      const rect = this.scene.add.rectangle(cx, cy, width, this.tileSize, 0x000000, 0);
+      const rect = this.scene.add.rectangle(cx, cy, width, height, 0x000000, 0);
       this.scene.physics.add.existing(rect, true);
       const body = rect.body as Phaser.Physics.Arcade.StaticBody;
       if (oneWay) {

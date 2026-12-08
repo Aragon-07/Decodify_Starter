@@ -47,7 +47,10 @@ export class PauseScene extends Phaser.Scene {
       new Button(this, GAME.WIDTH / 2, 352, 'Quit to level select', { onClick: () => this.quit() }),
     ];
     this.actions = [() => this.resume(), () => this.restart(), () => this.quit()];
-    this.buttons.forEach((btn, i) => btn.on('pointerover', () => this.select(i)));
+    this.buttons.forEach((btn, i) => {
+      btn.setDepth(DEPTH.overlay).setAlpha(1);
+      btn.on('pointerover', () => this.select(i));
+    });
     this.select(0);
 
     this.add

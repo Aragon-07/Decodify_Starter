@@ -1104,6 +1104,9 @@ export class GameScene extends Phaser.Scene {
       rider.y += carry.carryY;
       body.x += carry.carryX;
       body.y += carry.carryY;
+      // Keep prevFrame synced so World.postUpdate() does not apply carryX/carryY a second time.
+      body.prevFrame.x += carry.carryX;
+      body.prevFrame.y += carry.carryY;
 
       if (body.velocity.y >= 0) {
         body.velocity.y = 0;
