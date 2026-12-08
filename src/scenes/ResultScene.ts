@@ -25,6 +25,7 @@ export class ResultScene extends Phaser.Scene {
     const level = getLevel(data.levelId);
     const next = nextLevel(data.levelId);
     const best = save.bestFor(data.levelId);
+    const finalVictory = complete && !next;
 
     this.add
       .rectangle(0, 0, GAME.WIDTH, GAME.HEIGHT, complete ? 0x10251c : 0x26141a, 0.92)
@@ -32,25 +33,47 @@ export class ResultScene extends Phaser.Scene {
       .setDepth(DEPTH.background);
 
     this.add
-      .text(GAME.WIDTH / 2, 118, complete ? 'LEVEL COMPLETE' : 'GAME OVER', {
-        fontFamily: GAME.FONT,
-        fontSize: '54px',
-        fontStyle: 'bold',
-        color: complete ? '#b7f0c8' : '#ffb4b4',
-        stroke: '#0b1220',
-        strokeThickness: 8,
-      })
+      .text(
+        GAME.WIDTH / 2,
+        106,
+        finalVictory ? 'GEM STORY COMPLETE!' : complete ? 'LEVEL COMPLETE' : 'GAME OVER',
+        {
+          fontFamily: GAME.FONT,
+          fontSize: finalVictory ? '46px' : '54px',
+          fontStyle: 'bold',
+          color: finalVictory ? '#ffd166' : complete ? '#b7f0c8' : '#ffb4b4',
+          stroke: '#0b1220',
+          strokeThickness: 8,
+        },
+      )
       .setOrigin(0.5)
       .setDepth(DEPTH.overlay);
 
     this.add
-      .text(GAME.WIDTH / 2, 172, level?.name ?? data.levelId, {
+      .text(GAME.WIDTH / 2, 160, level?.name ?? data.levelId, {
         fontFamily: GAME.FONT,
         fontSize: '20px',
         color: '#eaf3ff',
       })
       .setOrigin(0.5)
       .setDepth(DEPTH.overlay);
+
+    if (finalVictory) {
+      this.add
+        .text(
+          GAME.WIDTH / 2,
+          194,
+          'The Eclipse Warden is defeated and the Lumina Gems shine once more!',
+          {
+            fontFamily: GAME.FONT,
+            fontSize: '15px',
+            color: '#7ef2d0',
+            align: 'center',
+          },
+        )
+        .setOrigin(0.5)
+        .setDepth(DEPTH.overlay);
+    }
 
     const lines = complete
       ? [

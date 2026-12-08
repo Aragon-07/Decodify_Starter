@@ -16,8 +16,17 @@ import { seededRandom } from '@/utils/math';
 export const TEX = {
   hero: 'hero',
   walker: 'walker',
+  sentinel: 'sentinel',
+  boss: 'boss',
   npc: 'npc',
   coin: 'coin',
+  shard: 'shard',
+  heartGem: 'heart-gem',
+  weapon: 'weapon',
+  playerBullet: 'player-bullet',
+  bossWeapon: 'boss-weapon',
+  bossOrb: 'boss-orb',
+  sanctumBarrier: 'sanctum-barrier',
   goal: 'goal',
   spring: 'spring',
   spike: 'spike',
@@ -310,6 +319,255 @@ function drawWalker(ctx: Ctx): void {
   frame(32, 2, -1);
 }
 
+function drawSentinel(ctx: Ctx): void {
+  // two 32x32 frames side by side
+  ctx.clearRect(0, 0, 64, 32);
+  const frame = (ox: number, bob: number, legShift: number) => {
+    const top = 7 + bob;
+    // armored shell
+    ctx.fillStyle = '#3c2b56';
+    rounded(ctx, ox + 5, top, 22, 19, 6);
+    ctx.fill();
+    ctx.fillStyle = '#604585';
+    rounded(ctx, ox + 7, top + 2, 18, 7, 4);
+    ctx.fill();
+    // glowing crimson visor
+    ctx.fillStyle = '#151020';
+    rounded(ctx, ox + 8, top + 9, 16, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = '#ff4d6d';
+    rounded(ctx, ox + 10, top + 10.5, 12, 3, 1.5);
+    ctx.fill();
+    // crest spikes
+    ctx.fillStyle = '#ff8fa3';
+    ctx.fillRect(ox + 11, top - 2, 3, 3);
+    ctx.fillRect(ox + 18, top - 2, 3, 3);
+    // feet
+    ctx.fillStyle = '#1f1730';
+    rounded(ctx, ox + 7 + legShift, 26, 7, 5, 2);
+    ctx.fill();
+    rounded(ctx, ox + 18 - legShift, 26, 7, 5, 2);
+    ctx.fill();
+  };
+  frame(0, 0, 1);
+  frame(32, -1, -1);
+}
+
+function drawShard(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 24, 24);
+  // outer glow halo
+  circle(ctx, 12, 12, 10);
+  ctx.fillStyle = 'rgba(126, 242, 208, 0.22)';
+  ctx.fill();
+  // diamond crystal
+  ctx.fillStyle = '#38d9a9';
+  ctx.beginPath();
+  ctx.moveTo(12, 2);
+  ctx.lineTo(20, 11);
+  ctx.lineTo(12, 22);
+  ctx.lineTo(4, 11);
+  ctx.closePath();
+  ctx.fill();
+  // bright facet
+  ctx.fillStyle = '#a5f8e2';
+  ctx.beginPath();
+  ctx.moveTo(12, 2);
+  ctx.lineTo(16, 11);
+  ctx.lineTo(12, 15);
+  ctx.lineTo(8, 11);
+  ctx.closePath();
+  ctx.fill();
+  // gold core glint
+  circle(ctx, 12, 11, 2.2);
+  ctx.fillStyle = '#ffd166';
+  ctx.fill();
+}
+
+function drawHeartGem(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 32, 32);
+  circle(ctx, 16, 16, 14);
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.25)';
+  ctx.fill();
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath();
+  ctx.moveTo(16, 2);
+  ctx.lineTo(28, 14);
+  ctx.lineTo(16, 30);
+  ctx.lineTo(4, 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#7ef2d0';
+  ctx.beginPath();
+  ctx.moveTo(16, 5);
+  ctx.lineTo(23, 14);
+  ctx.lineTo(16, 25);
+  ctx.lineTo(9, 14);
+  ctx.closePath();
+  ctx.fill();
+  circle(ctx, 16, 14, 3.5);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+}
+
+function drawWeapon(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 28, 24);
+  // aura
+  circle(ctx, 14, 12, 11);
+  ctx.fillStyle = 'rgba(99, 245, 255, 0.2)';
+  ctx.fill();
+  // handle
+  ctx.fillStyle = '#334155';
+  rounded(ctx, 5, 13, 6, 8, 2);
+  ctx.fill();
+  // body
+  ctx.fillStyle = '#63f5ff';
+  rounded(ctx, 4, 7, 17, 8, 3);
+  ctx.fill();
+  ctx.fillStyle = '#ffd166';
+  rounded(ctx, 8, 8, 8, 4, 2);
+  ctx.fill();
+  // barrel tip
+  ctx.fillStyle = '#ffffff';
+  rounded(ctx, 20, 8, 5, 5, 2);
+  ctx.fill();
+}
+
+function drawPlayerBullet(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 14, 8);
+  ctx.fillStyle = '#63f5ff';
+  rounded(ctx, 0, 1, 14, 6, 3);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  rounded(ctx, 4, 2, 8, 4, 2);
+  ctx.fill();
+}
+
+function drawBoss(ctx: Ctx): void {
+  // Three 64x64 frames: 0 idle/hover, 1 leap/dodge, 2 windup/throw
+  ctx.clearRect(0, 0, 192, 64);
+  const drawFrame = (index: number) => {
+    const ox = index * 64;
+    const bob = index === 1 ? -4 : index === 2 ? 2 : 0;
+
+    // shadowy cape/wings
+    ctx.fillStyle = '#3b1d5e';
+    ctx.beginPath();
+    ctx.moveTo(ox + 12, 22 + bob);
+    ctx.lineTo(ox + 4, 54 + bob);
+    ctx.lineTo(ox + 26, 48 + bob);
+    ctx.lineTo(ox + 38, 48 + bob);
+    ctx.lineTo(ox + 60, 54 + bob);
+    ctx.lineTo(ox + 52, 22 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // armored torso
+    ctx.fillStyle = '#24143a';
+    rounded(ctx, ox + 16, 18 + bob, 32, 34, 10);
+    ctx.fill();
+    ctx.fillStyle = '#532a82';
+    rounded(ctx, ox + 19, 20 + bob, 26, 15, 7);
+    ctx.fill();
+
+    // eclipse crown
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(ox + 20, 19 + bob);
+    ctx.lineTo(ox + 23, 8 + bob);
+    ctx.lineTo(ox + 29, 16 + bob);
+    ctx.lineTo(ox + 32, 5 + bob);
+    ctx.lineTo(ox + 35, 16 + bob);
+    ctx.lineTo(ox + 41, 8 + bob);
+    ctx.lineTo(ox + 44, 19 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // chest gem core
+    circle(ctx, ox + 32, 38 + bob, 5);
+    ctx.fillStyle = index === 2 ? '#ff4d6d' : '#7ef2d0';
+    ctx.fill();
+    circle(ctx, ox + 32, 38 + bob, 2.2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // visor & glowing eyes
+    ctx.fillStyle = '#120a1f';
+    rounded(ctx, ox + 20, 22 + bob, 24, 9, 4);
+    ctx.fill();
+    ctx.fillStyle = index === 2 ? '#ffd166' : '#ff4d6d';
+    circle(ctx, ox + 26, 26.5 + bob, 2.6);
+    ctx.fill();
+    circle(ctx, ox + 38, 26.5 + bob, 2.6);
+    ctx.fill();
+
+    // weapon arm (raised on frame 2)
+    ctx.fillStyle = '#6f3aa8';
+    if (index === 2) {
+      rounded(ctx, ox + 8, 12 + bob, 8, 16, 4);
+      ctx.fill();
+      circle(ctx, ox + 11, 10 + bob, 5);
+      ctx.fillStyle = '#ff4d6d';
+      ctx.fill();
+    } else {
+      rounded(ctx, ox + 10, 28 + bob, 7, 14, 3);
+      ctx.fill();
+      rounded(ctx, ox + 47, 28 + bob, 7, 14, 3);
+      ctx.fill();
+    }
+
+    // boots
+    ctx.fillStyle = '#140c24';
+    rounded(ctx, ox + 19, 50 + bob, 10, 8, 3);
+    ctx.fill();
+    rounded(ctx, ox + 35, 50 + bob, 10, 8, 3);
+    ctx.fill();
+  };
+  for (let i = 0; i < 3; i++) drawFrame(i);
+}
+
+function drawBossWeapon(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 24, 24);
+  // spinning 4-point crimson eclipse shuriken/blade
+  ctx.fillStyle = '#ff4d6d';
+  ctx.beginPath();
+  ctx.moveTo(12, 1);
+  ctx.lineTo(15, 9);
+  ctx.lineTo(23, 12);
+  ctx.lineTo(15, 15);
+  ctx.lineTo(12, 23);
+  ctx.lineTo(9, 15);
+  ctx.lineTo(1, 12);
+  ctx.lineTo(9, 9);
+  ctx.closePath();
+  ctx.fill();
+  circle(ctx, 12, 12, 4);
+  ctx.fillStyle = '#ffd166';
+  ctx.fill();
+}
+
+function drawBossOrb(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 18, 18);
+  circle(ctx, 9, 9, 8);
+  ctx.fillStyle = '#b5179e';
+  ctx.fill();
+  circle(ctx, 9, 9, 5);
+  ctx.fillStyle = '#ff4d6d';
+  ctx.fill();
+  circle(ctx, 9, 9, 2.2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+}
+
+function drawSanctumBarrier(ctx: Ctx): void {
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.fillStyle = 'rgba(255, 77, 109, 0.35)';
+  ctx.fillRect(8, 0, 16, 32);
+  ctx.fillStyle = '#ff4d6d';
+  ctx.fillRect(13, 0, 6, 32);
+  ctx.fillStyle = '#ffd6e0';
+  ctx.fillRect(15, 0, 2, 32);
+}
+
 function drawHero(ctx: Ctx): void {
   const ink = '#241a12';
   const body = '#f7a83c';
@@ -437,22 +695,33 @@ export function createGameTextures(scene: Phaser.Scene): void {
   makeCanvas(scene, TEX.spring, 32, 32, drawSpring);
   makeCanvas(scene, TEX.platform, 96, 24, drawPlatform);
   makeCanvas(scene, TEX.coin, 24, 24, drawCoin);
+  makeCanvas(scene, TEX.shard, 24, 24, drawShard);
+  makeCanvas(scene, TEX.heartGem, 32, 32, drawHeartGem);
+  makeCanvas(scene, TEX.weapon, 28, 24, drawWeapon);
+  makeCanvas(scene, TEX.playerBullet, 14, 8, drawPlayerBullet);
+  makeCanvas(scene, TEX.bossWeapon, 24, 24, drawBossWeapon);
+  makeCanvas(scene, TEX.bossOrb, 18, 18, drawBossOrb);
+  makeCanvas(scene, TEX.sanctumBarrier, 32, 32, drawSanctumBarrier);
   makeCanvas(scene, TEX.goal, 32, 96, drawGoal);
   makeCanvas(scene, TEX.npc, 32, 32, drawNpc);
   makeCanvas(scene, TEX.walker, 64, 32, drawWalker);
+  makeCanvas(scene, TEX.sentinel, 64, 32, drawSentinel);
+  makeCanvas(scene, TEX.boss, 192, 64, drawBoss);
   makeCanvas(scene, TEX.particle, 8, 8, (ctx) => {
     circle(ctx, 4, 4, 4);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
   });
 
-  // Hero and walker are strips, so we slice them into frames manually.
+  // Hero, walker, sentinel, and boss are strips, so we slice them into frames manually.
   makeCanvas(scene, TEX.hero, HERO_FRAME_SIZE * HERO_FRAME_COUNT, HERO_FRAME_SIZE, (ctx) => {
     drawHero(ctx);
   });
   addStripFrames(scene, TEX.hero, HERO_FRAME_COUNT, HERO_FRAME_SIZE);
 
   addStripFrames(scene, TEX.walker, 2, 32);
+  addStripFrames(scene, TEX.sentinel, 2, 32);
+  addStripFrames(scene, TEX.boss, 3, 64);
 }
 
 function addStripFrames(scene: Phaser.Scene, key: string, count: number, size: number): void {

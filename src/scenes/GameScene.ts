@@ -6,12 +6,17 @@ import { createBackground } from '@/core/background';
 import { bus } from '@/core/EventBus';
 import { TEX } from '@/core/textures';
 import { createPlayer } from '@/content/player';
+import { BossProjectile } from '@/entities/BossProjectile';
 import type { Coin } from '@/entities/Coin';
 import type { Enemy } from '@/entities/Enemy';
+import { LuminaShard } from '@/entities/LuminaShard';
 import type { MovingPlatform } from '@/entities/MovingPlatform';
 import type { Npc } from '@/entities/Npc';
 import type { Player } from '@/entities/Player';
+import { PlayerBullet } from '@/entities/PlayerBullet';
 import type { Spring } from '@/entities/Spring';
+import { WeaponPickup } from '@/entities/WeaponPickup';
+import { EclipseWarden } from '@/entities/enemies/EclipseWarden';
 import { getLevel, nextLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
 import { input } from '@/systems/InputManager';
@@ -29,6 +34,9 @@ export interface WorldGroups {
   springs: Phaser.Physics.Arcade.StaticGroup;
   hazards: Phaser.Physics.Arcade.StaticGroup;
   platforms: Phaser.Physics.Arcade.Group;
+  pickups: Phaser.Physics.Arcade.Group;
+  playerBullets: Phaser.Physics.Arcade.Group;
+  bossProjectiles: Phaser.Physics.Arcade.Group;
 }
 
 interface GameSceneData {
@@ -61,6 +69,21 @@ export class GameScene extends Phaser.Scene {
   private dropThroughUntil = 0;
   private busUnsubs: Array<() => void> = [];
 
+  // Boss & Gem Story state (active when level defines a boss.anchor).
+  private boss?: EclipseWarden;
+  private weaponCollected = false;
+  private bossDefeated = false;
+  private weaponSpawned = false;
+  private arenaLocked = false;
+  private gameOverStarted = false;
+  private sanctumBarrier?: Phaser.Physics.Arcade.StaticGroup;
+  private sanctumVisuals: Phaser.GameObjects.GameObject[] = [];
+  private arenaLeftBarrier?: Phaser.Physics.Arcade.StaticGroup;
+  private enterArrow?: Phaser.GameObjects.Text;
+  private lastBarrierToastAt = 0;
+  private shardsCollected = 0;
+  private shardsTotal = 0;
+
   constructor() {
     super(SCENES.GAME);
   }
@@ -80,6 +103,19 @@ export class GameScene extends Phaser.Scene {
     this.ridingPlatform = null;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
+    this.boss = undefined;
+    this.weaponCollected = false;
+    this.bossDefeated = false;
+    this.weaponSpawned = false;
+    this.arenaLocked = false;
+    this.gameOverStarted = false;
+    this.sanctumBarrier = undefined;
+    this.sanctumVisuals = [];
+    this.arenaLeftBarrier = undefined;
+    this.enterArrow = undefined;
+    this.lastBarrierToastAt = 0;
+    this.shardsCollected = 0;
+    this.shardsTotal = 0;
     this.physics.world?.resume();
     gameState.startLevel(def.id);
     input.clearTransient();
@@ -96,6 +132,9 @@ export class GameScene extends Phaser.Scene {
       springs: this.physics.add.staticGroup(),
       hazards: this.physics.add.staticGroup(),
       platforms: this.physics.add.group({ allowGravity: false }),
+      pickups: this.physics.add.group({ allowGravity: false }),
+      playerBullets: this.physics.add.group({ allowGravity: false }),
+      bossProjectiles: this.physics.add.group(),
     };
 
     this.level = new LevelManager(this, def);
@@ -104,6 +143,7 @@ export class GameScene extends Phaser.Scene {
     const spawn = this.level.tileToWorld(def.playerStart.x, def.playerStart.y);
     this.player = createPlayer(this, spawn.x, spawn.y);
 
+    this.setupBossArena();
     this.setupCamera();
     this.setupCollisions();
 
@@ -129,7 +169,17 @@ export class GameScene extends Phaser.Scene {
         this.dashBurst(x, y, dir);
         this.cameras.main.shake(55, 0.0025);
       }),
+      bus.on('player:shot', ({ x, y, dir }) => {
+        this.spawnPlayerBullet(x, y, dir as 1 | -1);
+      }),
     );
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.y <= 58 || this.finished || this.dying) return;
+      if (this.player?.hasWeapon) {
+        this.player.tryShoot();
+      }
+    });
 
     this.events.once('shutdown', () => {
       this.busUnsubs.forEach((off) => off());
@@ -148,6 +198,20 @@ export class GameScene extends Phaser.Scene {
     this.physics.world.gravity.y = TUNING.gravity;
 
     if (this.finished || this.dying) return;
+
+    // Arrive boss once the hero takes the weapon and enters the boss arena (next frame).
+    if (
+      this.weaponCollected &&
+      !this.boss &&
+      !this.bossDefeated &&
+      this.level.bossAnchor &&
+      this.player.x >= this.level.bossAnchor.arenaMinPx + 44
+    ) {
+      this.enterArrow?.destroy();
+      this.enterArrow = undefined;
+      this.updateBossArenaLock(true);
+      this.arriveBoss();
+    }
 
     if (this.hitstopRemainingMs > 0) {
       this.hitstopRemainingMs = Math.max(0, this.hitstopRemainingMs - delta);
@@ -169,6 +233,8 @@ export class GameScene extends Phaser.Scene {
       this.player.body.x = 0;
       if (this.player.body.velocity.x < 0) this.player.body.setVelocityX(0);
     }
+
+    this.updateBossArenaLock();
 
     if (this.player.y > this.level.heightPx + 120) this.killPlayer();
   }
@@ -214,10 +280,12 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(
       this.player,
       this.groups.springs,
-      undefined,
+      (_p, object) => {
+        this.handleSpring(object as Spring);
+      },
       (_p, object) => {
         const spring = object as Spring;
-        return this.player.body.velocity.y >= 0 && this.player.body.bottom <= spring.body.top + 12;
+        return this.player.body.velocity.y >= 0 && this.player.body.bottom <= spring.body.top + 14;
       },
     );
 
@@ -232,6 +300,45 @@ export class GameScene extends Phaser.Scene {
     if (this.level.goal) {
       this.physics.add.overlap(this.player, this.level.goal, () => {
         this.completeLevel();
+      });
+    }
+
+    this.physics.add.overlap(this.player, this.groups.pickups, (_p, object) => {
+      this.handleWeaponPickup(object as WeaponPickup);
+    });
+
+    this.physics.add.collider(this.groups.playerBullets, this.level.solids, (objA, objB) => {
+      const b = objA instanceof PlayerBullet ? objA : (objB as PlayerBullet);
+      this.burst(b.x, b.y, 0x63f5ff, 4);
+      b.destroy();
+    });
+
+    this.physics.add.collider(this.groups.bossProjectiles, this.level.solids, (objA, objB) => {
+      const proj = objA instanceof BossProjectile ? objA : (objB as BossProjectile);
+      if (proj.kind === 'blade') {
+        this.burst(proj.x, proj.y, 0xff4d6d, 5);
+        proj.destroy();
+      }
+    });
+
+    this.physics.add.overlap(this.player, this.groups.bossProjectiles, (_p, object) => {
+      const proj = object as BossProjectile;
+      const px = proj.x;
+      this.burst(proj.x, proj.y, 0xff4d6d, 7);
+      proj.destroy();
+      this.handleHazard(px);
+    });
+
+    if (this.sanctumBarrier) {
+      this.physics.add.collider(this.groups.enemies, this.sanctumBarrier);
+      this.physics.add.collider(this.player, this.sanctumBarrier, () => {
+        const now = this.time.now;
+        if (now - this.lastBarrierToastAt < 1400) return;
+        this.lastBarrierToastAt = now;
+        const left = this.countAliveRegularEnemies();
+        bus.emit('toast', {
+          text: `Sanctum sealed! Defeat ${left} more guard${left === 1 ? '' : 's'} to unlock the weapon.`,
+        });
       });
     }
   }
@@ -252,6 +359,11 @@ export class GameScene extends Phaser.Scene {
       if (!this.tuning) this.tuning = new TuningPanel(this);
       this.tuning.toggle();
     });
+    this.input.keyboard?.on('keydown-ENTER', () => {
+      if (!this.finished && !this.dying && this.player?.hasWeapon) {
+        this.player.tryShoot();
+      }
+    });
   }
 
   /* ------------------------------------------------------- interaction */
@@ -259,6 +371,17 @@ export class GameScene extends Phaser.Scene {
   private handleCoin(coin: Coin): void {
     if (!coin.collect()) return;
     gameState.addCoin();
+    if (coin instanceof LuminaShard) {
+      this.shardsCollected += 1;
+      gameState.addScore(40);
+      sound.gemCollect();
+      this.burst(coin.x, coin.y, 0x7ef2d0, 12);
+      const total = Math.max(this.shardsTotal, this.shardsCollected);
+      const message = `${coin.storyTitle} recovered! (${this.shardsCollected}/${total})`;
+      bus.emit('story:gem', { collected: this.shardsCollected, total, message });
+      bus.emit('toast', { text: message });
+      return;
+    }
     sound.coin();
     this.burst(coin.x, coin.y, 0xffd166, 7);
   }
@@ -284,6 +407,7 @@ export class GameScene extends Phaser.Scene {
       this.burst(enemy.x, enemy.y, 0x9a6cff, 10);
       this.cameras.main.shake(80, 0.004);
       this.triggerHitstop(45);
+      this.checkRegularEnemiesCleared(enemy.x, enemy.y);
       return;
     }
 
@@ -323,6 +447,264 @@ export class GameScene extends Phaser.Scene {
     this.burst(spring.x, spring.y - 8, 0xff8ba5, 7);
   }
 
+  /* --------------------------------------------------- boss & weapon */
+
+  private setupBossArena(): void {
+    const anchor = this.level.bossAnchor;
+    if (!anchor) return;
+
+    this.shardsTotal = this.level.shardCount + 1;
+
+    // Seal the exit flag during the boss encounter; defeating the boss completes the level & gem story.
+    if (this.level.goal) {
+      this.level.goal.setVisible(false);
+      this.level.goal.body.enable = false;
+    }
+
+    if (this.countAliveRegularEnemies() > 0) {
+      this.sanctumBarrier = this.physics.add.staticGroup();
+      const bx = anchor.arenaMinPx - 16;
+      const floorTop = this.level.heightPx - GAME.TILE_SIZE * 2;
+      for (let py = GAME.TILE_SIZE * 5 + 16; py < floorTop; py += GAME.TILE_SIZE) {
+        const tile = this.add.image(bx, py, TEX.sanctumBarrier).setDepth(DEPTH.platforms);
+        this.physics.add.existing(tile, true);
+        this.sanctumBarrier.add(tile);
+        this.sanctumVisuals.push(tile);
+      }
+      const label = this.add
+        .text(bx, GAME.TILE_SIZE * 4 + 22, 'SEALED', {
+          fontFamily: GAME.MONO,
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ff8fa3',
+          backgroundColor: '#161024cc',
+          padding: { x: 5, y: 2 },
+        })
+        .setOrigin(0.5)
+        .setDepth(DEPTH.effects);
+      this.sanctumVisuals.push(label);
+    }
+  }
+
+  private countAliveRegularEnemies(): number {
+    return this.groups.enemies
+      .getChildren()
+      .filter((child) => (child as Enemy).alive).length;
+  }
+
+  private checkRegularEnemiesCleared(lastX: number, lastY: number): void {
+    const anchor = this.level.bossAnchor;
+    if (!anchor || this.weaponSpawned) return;
+    if (this.countAliveRegularEnemies() > 0) return;
+
+    this.weaponSpawned = true;
+    this.destroySanctumBarrier();
+
+    const floorTop = this.level.heightPx - GAME.TILE_SIZE * 2;
+    const spawnX = Math.min(Math.max(lastX, 64), anchor.arenaMinPx - 48);
+    const spawnY = Math.min(lastY - 4, floorTop - 20);
+
+    const pickup = new WeaponPickup(this, spawnX, spawnY, 'Star Blaster');
+    this.groups.pickups.add(pickup);
+    this.burst(spawnX, spawnY, 0x63f5ff, 14);
+    sound.dashReset();
+    bus.emit('toast', {
+      text: 'Last guard defeated! Take the Star Blaster!',
+    });
+  }
+
+  private destroySanctumBarrier(): void {
+    if (this.sanctumBarrier) {
+      this.sanctumBarrier.clear(true, true);
+      this.sanctumBarrier = undefined;
+    }
+    this.sanctumVisuals.forEach((obj) => obj.destroy());
+    this.sanctumVisuals = [];
+  }
+
+  private handleWeaponPickup(pickup: WeaponPickup): void {
+    if (!pickup.collect()) return;
+    sound.weaponPickup();
+    this.burst(pickup.x, pickup.y, 0x63f5ff, 16);
+    this.player.equipWeapon(pickup.weaponName);
+    this.weaponCollected = true;
+    bus.emit('toast', {
+      text: 'Star Blaster equipped! Go right into the Sanctum! (F / J / Click / Enter)',
+    });
+
+    const anchor = this.level.bossAnchor;
+    if (anchor && !this.boss && !this.bossDefeated && !this.enterArrow) {
+      const floorTop = this.level.heightPx - GAME.TILE_SIZE * 2;
+      this.enterArrow = this.add
+        .text(anchor.arenaMinPx - 8, floorTop - 52, 'SANCTUM →', {
+          fontFamily: GAME.MONO,
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#7ef2d0',
+          backgroundColor: '#161024cc',
+          padding: { x: 6, y: 3 },
+        })
+        .setOrigin(0.5)
+        .setDepth(DEPTH.effects);
+      this.tweens.add({
+        targets: this.enterArrow,
+        x: anchor.arenaMinPx + 10,
+        duration: 600,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+  }
+
+  private spawnPlayerBullet(x: number, y: number, dir: 1 | -1): void {
+    new PlayerBullet(this, this.groups.playerBullets, x, y, dir);
+    this.burst(x, y, 0x63f5ff, 3);
+  }
+
+  private arriveBoss(): void {
+    const anchor = this.level.bossAnchor;
+    if (!anchor || this.boss || this.bossDefeated) return;
+
+    const floorY = this.level.heightPx - GAME.TILE_SIZE * 2;
+    const boss = new EclipseWarden(this, anchor.x, anchor.y - 16, {
+      name: anchor.bossName,
+      arenaMinPx: anchor.arenaMinPx,
+      arenaMaxPx: anchor.arenaMaxPx,
+      floorY,
+    });
+    this.boss = boss;
+
+    this.physics.add.collider(boss, this.level.solids);
+    this.physics.add.collider(boss, this.level.oneways);
+
+    this.physics.add.overlap(this.groups.playerBullets, boss, (objA, objB) => {
+      const bullet = (objA === boss ? objB : objA) as PlayerBullet;
+      if (!boss.alive || !bullet.active) return;
+      const bx = bullet.x;
+      const by = bullet.y;
+      bullet.destroy();
+      this.burst(bx, by, 0x63f5ff, 7);
+      gameState.addScore(50);
+      if (boss.takeDamage(1)) {
+        this.handleBossDefeated(boss.x, boss.y);
+      }
+    });
+
+    this.physics.add.overlap(this.player, boss, () => {
+      if (!boss.alive || this.dying || this.finished) return;
+      const stomping = isStomp({
+        playerVy: this.player.body.velocity.y,
+        playerBottom: this.player.body.bottom,
+        playerPrevBottom: this.player.body.prev.y + this.player.body.height,
+        enemyTop: boss.body.top,
+        enemyPrevTop: boss.body.prev.y,
+        enemyHeight: boss.body.height,
+      });
+      if (stomping) {
+        this.player.bounce(TUNING.stompBounce * 1.05);
+        sound.stomp();
+        this.burst(this.player.x, boss.body.top, 0xffd166, 6);
+        return;
+      }
+      this.handleHazard(boss.x);
+    });
+
+    sound.bossArrive();
+    this.cameras.main.flash(180, 140, 80, 255);
+    this.cameras.main.shake(200, 0.008);
+    this.burst(boss.x, boss.y, 0xb58bff, 22);
+
+    bus.emit('boss:spawned', {
+      name: boss.bossName,
+      level: boss.bossLevel,
+      maxLevel: boss.maxLevel,
+      hp: boss.hp,
+      maxHp: boss.maxHp,
+    });
+    bus.emit('toast', {
+      text: `${boss.bossName} (LVL ${boss.bossLevel}) arrived! Jump over blades & shoot!`,
+    });
+  }
+
+  private updateBossArenaLock(force = false): void {
+    const anchor = this.level.bossAnchor;
+    if (!anchor || this.bossDefeated || this.arenaLocked) return;
+    if (!force && (!this.boss || this.player.x < anchor.arenaMinPx + 44)) return;
+
+    this.arenaLocked = true;
+    this.arenaLeftBarrier = this.physics.add.staticGroup();
+    const wallX = anchor.arenaMinPx - 12;
+    const floorTop = this.level.heightPx - GAME.TILE_SIZE * 2;
+    for (let py = GAME.TILE_SIZE + 16; py < floorTop; py += GAME.TILE_SIZE) {
+      const tile = this.add.image(wallX, py, TEX.sanctumBarrier).setAlpha(0.55).setDepth(DEPTH.platforms);
+      this.physics.add.existing(tile, true);
+      this.arenaLeftBarrier.add(tile);
+    }
+    this.physics.add.collider(this.player, this.arenaLeftBarrier);
+
+    const arenaWidth = Math.max(GAME.WIDTH, anchor.arenaMaxPx - anchor.arenaMinPx + 48);
+    this.cameras.main.setBounds(
+      anchor.arenaMinPx - 24,
+      0,
+      arenaWidth,
+      Math.max(this.level.heightPx, GAME.HEIGHT),
+    );
+  }
+
+  private handleBossDefeated(bossX: number, bossY: number): void {
+    if (this.bossDefeated) return;
+    this.bossDefeated = true;
+
+    this.groups.bossProjectiles.clear(true, true);
+    gameState.addScore(1000);
+    sound.bossDefeat();
+    this.triggerHitstop(70);
+    this.cameras.main.shake(240, 0.009);
+    this.cameras.main.flash(220, 255, 236, 179);
+    this.burst(bossX, bossY, 0xffd166, 26);
+
+    // Spawn the final Lumina Heart Gem and float it into the hero to finish the Gem Story.
+    const heartGem = this.add
+      .image(bossX, bossY - 12, TEX.heartGem)
+      .setDepth(DEPTH.effects + 3)
+      .setScale(0.4);
+
+    this.tweens.add({
+      targets: heartGem,
+      scale: 1.5,
+      y: bossY - 56,
+      duration: 480,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: heartGem,
+          x: this.player.x,
+          y: this.player.y - 14,
+          scale: 0.9,
+          duration: 520,
+          ease: 'Sine.easeInOut',
+          onComplete: () => {
+            heartGem.destroy();
+            sound.gemCollect();
+            this.shardsCollected = Math.max(this.shardsTotal, this.shardsCollected + 1);
+            const total = Math.max(this.shardsTotal, this.shardsCollected);
+            bus.emit('story:gem', {
+              collected: this.shardsCollected,
+              total,
+              message: 'GEM STORY COMPLETE — All Lumina Gems Restored!',
+            });
+            bus.emit('toast', {
+              text: 'GEM STORY COMPLETE! All Lumina Gems restored!',
+            });
+            this.burst(this.player.x, this.player.y - 14, 0x7ef2d0, 22);
+            this.time.delayedCall(900, () => this.completeLevel());
+          },
+        });
+      },
+    });
+  }
+
   /* ------------------------------------------------------------- state */
 
   private killPlayer(): void {
@@ -330,6 +712,19 @@ export class GameScene extends Phaser.Scene {
     this.dying = true;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
+    this.boss = undefined;
+    this.weaponCollected = false;
+    this.bossDefeated = false;
+    this.weaponSpawned = false;
+    this.arenaLocked = false;
+    this.gameOverStarted = false;
+    this.sanctumBarrier = undefined;
+    this.sanctumVisuals = [];
+    this.arenaLeftBarrier = undefined;
+    this.enterArrow = undefined;
+    this.lastBarrierToastAt = 0;
+    this.shardsCollected = 0;
+    this.shardsTotal = 0;
     this.physics.world?.resume();
 
     this.player.kill();
@@ -348,14 +743,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private gameOver(): void {
-    if (this.finished) return;
-    this.finished = true;
+    if (this.finished || this.gameOverStarted) return;
+    this.gameOverStarted = true;
     this.dying = true;
     this.hitstopRemainingMs = 0;
     this.physics.world?.resume();
-    this.time.delayedCall(260, () => {
-      gameState.restartAfterGameOver();
-      this.scene.restart({ levelId: this.levelDef.id });
+    const alreadyDead = this.player.dead;
+    if (!alreadyDead) {
+      this.player.kill();
+    }
+    this.time.delayedCall(alreadyDead ? 200 : 620, () => {
+      this.finishRun('gameover');
     });
   }
 
@@ -364,6 +762,19 @@ export class GameScene extends Phaser.Scene {
     this.finished = true;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
+    this.boss = undefined;
+    this.weaponCollected = false;
+    this.bossDefeated = false;
+    this.weaponSpawned = false;
+    this.arenaLocked = false;
+    this.gameOverStarted = false;
+    this.sanctumBarrier = undefined;
+    this.sanctumVisuals = [];
+    this.arenaLeftBarrier = undefined;
+    this.enterArrow = undefined;
+    this.lastBarrierToastAt = 0;
+    this.shardsCollected = 0;
+    this.shardsTotal = 0;
     this.physics.world?.resume();
     sound.goal();
 

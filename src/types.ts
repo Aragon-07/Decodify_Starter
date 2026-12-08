@@ -49,7 +49,7 @@ export interface LevelDef {
   hint?: string;
 }
 
-export type ThemeName = 'meadow' | 'cave' | 'dusk';
+export type ThemeName = 'meadow' | 'cave' | 'dusk' | 'eclipse';
 
 /** Theme colours + which tile textures to draw. */
 export interface Theme {
@@ -82,6 +82,12 @@ export interface GameEvents {
   'player:jumped': { x: number; y: number };
   'player:landed': { x: number; y: number };
   'player:dashed': { x: number; y: number; dir: number };
+  'player:shot': { x: number; y: number; dir: number };
+  'weapon:acquired': { name: string };
+  'boss:spawned': { name: string; level: number; maxLevel: number; hp: number; maxHp: number };
+  'boss:updated': { name: string; level: number; maxLevel: number; hp: number; maxHp: number };
+  'boss:defeated': { name: string };
+  'story:gem': { collected: number; total: number; message: string };
 }
 
 /** Result handed to the ResultScene. */

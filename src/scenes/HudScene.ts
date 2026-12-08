@@ -21,6 +21,10 @@ export class HudScene extends Phaser.Scene {
   private dashFill!: Phaser.GameObjects.Rectangle;
   private muteText!: Phaser.GameObjects.Text;
   private toast!: Phaser.GameObjects.Text;
+  private weaponText!: Phaser.GameObjects.Text;
+  private bossBarBg?: Phaser.GameObjects.Rectangle;
+  private bossBarFill?: Phaser.GameObjects.Rectangle;
+  private bossLabel?: Phaser.GameObjects.Text;
   private touch?: TouchControls;
   private unsubscribers: Array<() => void> = [];
   private levelId = '';
@@ -120,6 +124,20 @@ export class HudScene extends Phaser.Scene {
       .setDepth(DEPTH.hud)
       .setAlpha(0);
 
+    this.weaponText = this.add
+      .text(24, 62, '', {
+        fontFamily: GAME.MONO,
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#63f5ff',
+        backgroundColor: '#0b1220cc',
+        padding: { x: 8, y: 4 },
+      })
+      .setOrigin(0, 0)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud)
+      .setVisible(false);
+
     this.refreshStats();
     this.refreshDash({ ready: true, dashing: false, charge: 1 });
     this.refreshMute(sound.muted);
@@ -131,6 +149,12 @@ export class HudScene extends Phaser.Scene {
       bus.on('dash:changed', (state) => this.refreshDash(state)),
       bus.on('audio:muted', ({ muted }) => this.refreshMute(muted)),
       bus.on('toast', ({ text }) => this.showToast(text)),
+      bus.on('weapon:acquired', ({ name }) => {
+        this.weaponText.setText(`✦ ${name.toUpperCase()}  [F / J / CLICK / ENTER]`).setVisible(true);
+      }),
+      bus.on('boss:spawned', (payload) => this.showBossBar(payload)),
+      bus.on('boss:updated', (payload) => this.updateBossBar(payload)),
+      bus.on('boss:defeated', () => this.hideBossBar()),
     );
 
     if (level?.hint) {
@@ -144,9 +168,78 @@ export class HudScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.unsubscribers.forEach((off) => off());
       this.unsubscribers = [];
+      this.hideBossBar();
       this.touch?.destroy();
       this.touch = undefined;
     });
+  }
+
+  private showBossBar(payload: {
+    name: string;
+    level: number;
+    maxLevel: number;
+    hp: number;
+    maxHp: number;
+  }): void {
+    this.hideBossBar();
+
+    const cx = GAME.WIDTH / 2;
+    const barY = GAME.HEIGHT - 28;
+    const width = 320;
+
+    this.bossBarBg = this.add
+      .rectangle(cx, barY, width + 4, 14, 0x0b1220, 0.88)
+      .setStrokeStyle(1, 0xff8fa3, 0.7)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud);
+
+    this.bossBarFill = this.add
+      .rectangle(cx - width / 2, barY, width, 10, 0xff4d6d, 1)
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1);
+
+    this.bossLabel = this.add
+      .text(cx, barY - 16, '', {
+        fontFamily: GAME.MONO,
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#ffd166',
+        stroke: '#0b1220',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1);
+
+    this.updateBossBar(payload);
+  }
+
+  private updateBossBar(payload: {
+    name: string;
+    level: number;
+    maxLevel: number;
+    hp: number;
+    maxHp: number;
+  }): void {
+    if (!this.bossBarFill || !this.bossLabel) return;
+    const ratio = payload.maxHp > 0 ? Math.max(0, Math.min(1, payload.hp / payload.maxHp)) : 0;
+    this.bossBarFill.width = Math.round(320 * ratio);
+    const fillColor =
+      payload.level >= 3 ? 0xffd166 : payload.level === 2 ? 0xb5179e : 0xff4d6d;
+    this.bossBarFill.setFillStyle(fillColor, 1);
+    this.bossLabel.setText(
+      `${payload.name.toUpperCase()}  ·  LVL ${payload.level}/${payload.maxLevel}  (${payload.hp}/${payload.maxHp})`,
+    );
+  }
+
+  private hideBossBar(): void {
+    this.bossBarBg?.destroy();
+    this.bossBarFill?.destroy();
+    this.bossLabel?.destroy();
+    this.bossBarBg = undefined;
+    this.bossBarFill = undefined;
+    this.bossLabel = undefined;
   }
 
   private refreshStats(): void {

@@ -112,3 +112,188 @@ test('completing 1-1 unlocks 1-2 and Enter starts the next level', async ({ page
   expect(await activeScenes(page)).toContain('Hud');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('1-3 boss level: clearing regular enemies drops weapon, next frame boss arrives, defeating boss completes level', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await bootToTitle(page);
+
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(450);
+  expect(await activeScenes(page)).toContain('LevelSelect');
+  // Unlock all levels with U and quick-launch level 3 (1-3) with Digit3.
+  await page.keyboard.press('u');
+  await page.waitForFunction(() => {
+    const save = JSON.parse(localStorage.getItem('decodify.save.v1') ?? 'null');
+    return Array.isArray(save?.unlocked) && save.unlocked.length >= 3;
+  });
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Digit3');
+
+  await page.waitForFunction(
+    () => {
+      const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+      const scene = game?.scene.getScene('Game');
+      return game?.scene.isActive('Game') && scene?.levelDef?.name === 'Eclipse Sanctum';
+    },
+    null,
+    { timeout: 8000 },
+  );
+
+  // Stomp all 4 regular enemies to trigger the weapon spawn.
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const enemies = scene.groups.enemies.getChildren().slice();
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      scene.player.body.reset(enemy.x, enemy.body.top - 14);
+      scene.player.body.setVelocityY(200);
+      scene.handleEnemy(enemy);
+    }
+  });
+
+  await page.waitForFunction(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    return scene.groups.pickups.getLength() > 0;
+  });
+
+  // Collect the spawned weapon pickup; boss should NOT arrive until player enters the arena frame.
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const pickup = scene.groups.pickups.getChildren()[0];
+    scene.player.body.reset(pickup.x, pickup.y);
+  });
+
+  await page.waitForFunction(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    return Boolean(scene.player?.hasWeapon);
+  });
+  await page.waitForTimeout(100);
+  const bossBeforeArena = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    return Boolean(scene.boss);
+  });
+  expect(bossBeforeArena).toBe(false);
+
+  // Move into the boss arena (next frame) -> boss must arrive now!
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    scene.player.body.reset(scene.level.bossAnchor.arenaMinPx + 64, scene.player.y);
+  });
+
+  await page.waitForFunction(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    return Boolean(scene.boss && scene.boss.alive);
+  });
+
+  // Fire a shot and verify the bullet actually moves forward, then defeat the boss.
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const bullets = scene.groups.playerBullets.getChildren();
+    return bullets.length > 0 && bullets[0].body.velocity.x > 0;
+  });
+
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    if (scene.boss?.alive) {
+      const bx = scene.boss.x;
+      const by = scene.boss.y;
+      if (scene.boss.takeDamage(scene.boss.hp)) {
+        scene.handleBossDefeated(bx, by);
+      }
+    }
+  });
+
+  await page.waitForFunction(
+    () => (window as { __DECODIFY__?: any }).__DECODIFY__.scene.isActive('Result'),
+    null,
+    { timeout: 8000 },
+  );
+
+  const outcome = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Result')?.result?.outcome ?? null;
+  });
+  expect(outcome).toBe('complete');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('spring launches player in 1-3 and losing all 3 lives shows Game Over screen', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await bootToTitle(page);
+
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(450);
+  expect(await activeScenes(page)).toContain('LevelSelect');
+  await page.keyboard.press('u');
+  await page.waitForFunction(() => {
+    const save = JSON.parse(localStorage.getItem('decodify.save.v1') ?? 'null');
+    return Array.isArray(save?.unlocked) && save.unlocked.length >= 3;
+  });
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Digit3');
+
+  await page.waitForFunction(
+    () => {
+      const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+      const scene = game?.scene.getScene('Game');
+      return game?.scene.isActive('Game') && scene?.levelDef?.name === 'Eclipse Sanctum';
+    },
+    null,
+    { timeout: 8000 },
+  );
+
+  // Land on the spring and verify upward launch velocity.
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    const spring = scene.groups.springs.getChildren()[0];
+    scene.player.body.reset(spring.x, spring.body.top - 16);
+    scene.player.body.setVelocityY(120);
+  });
+
+  await page.waitForFunction(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    return scene.player.body.velocity.y < -500;
+  });
+
+  // Lose all 3 lives and verify ResultScene opens with gameover.
+  await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    const scene = game.scene.getScene('Game');
+    // Hit player 3 times bypassing invuln timer.
+    scene.player.invulnUntil = 0;
+    scene.handleHazard(scene.player.x + 20);
+    scene.player.invulnUntil = 0;
+    scene.handleHazard(scene.player.x + 20);
+    scene.player.invulnUntil = 0;
+    scene.handleHazard(scene.player.x + 20);
+  });
+
+  await page.waitForFunction(
+    () => (window as { __DECODIFY__?: any }).__DECODIFY__.scene.isActive('Result'),
+    null,
+    { timeout: 8000 },
+  );
+
+  const outcome = await page.evaluate(() => {
+    const game = (window as { __DECODIFY__?: any }).__DECODIFY__;
+    return game.scene.getScene('Result')?.result?.outcome ?? null;
+  });
+  expect(outcome).toBe('gameover');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

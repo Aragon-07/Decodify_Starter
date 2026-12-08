@@ -185,6 +185,119 @@ class SoundManager {
     });
   }
 
+  /* ------------------------------------------------- Boss & Weapon SFX */
+
+  weaponPickup(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((freq, i) => {
+      this.tone(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: freq,
+        duration: 0.11,
+        gain: 0.12,
+        now: now + i * 0.06,
+      });
+    });
+  }
+
+  shoot(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'square', startFreq: 860, endFreq: 280, duration: 0.08, gain: 0.08, now });
+  }
+
+  bossArrive(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'sawtooth', startFreq: 160, endFreq: 68, duration: 0.35, gain: 0.15, now });
+    this.tone(ctx, {
+      type: 'triangle',
+      startFreq: 220,
+      endFreq: 110,
+      duration: 0.38,
+      gain: 0.12,
+      now: now + 0.08,
+    });
+    this.noise(ctx, { duration: 0.24, gain: 0.1, filterFreq: 420, now });
+  }
+
+  bossDodge(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'sine', startFreq: 340, endFreq: 780, duration: 0.09, gain: 0.09, now });
+  }
+
+  bossThrow(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'sawtooth', startFreq: 520, endFreq: 170, duration: 0.13, gain: 0.1, now });
+  }
+
+  bossHit(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(ctx, { type: 'square', startFreq: 240, endFreq: 95, duration: 0.09, gain: 0.11, now });
+    this.noise(ctx, { duration: 0.06, gain: 0.07, filterFreq: 1200, now });
+  }
+
+  bossLevelUp(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [330, 440, 660].forEach((freq, i) => {
+      this.tone(ctx, {
+        type: 'sawtooth',
+        startFreq: freq,
+        endFreq: freq * 1.12,
+        duration: 0.12,
+        gain: 0.1,
+        now: now + i * 0.07,
+      });
+    });
+  }
+
+  bossDefeat(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noise(ctx, { duration: 0.25, gain: 0.12, filterFreq: 600, now });
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
+      this.tone(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: freq,
+        duration: i === 4 ? 0.35 : 0.1,
+        gain: 0.13,
+        now: now + 0.12 + i * 0.08,
+      });
+    });
+  }
+
+  gemCollect(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [784, 1046.5, 1567.98].forEach((freq, i) => {
+      this.tone(ctx, {
+        type: 'sine',
+        startFreq: freq,
+        endFreq: freq,
+        duration: 0.12,
+        gain: 0.11,
+        now: now + i * 0.05,
+      });
+    });
+  }
+
   /* ----------------------------------------------------------- internals */
 
   private ensureContext(): AudioContext | null {

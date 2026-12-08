@@ -1,8 +1,12 @@
 import { registerEntity } from '@/core/Registry';
+import { BossAnchor } from '@/entities/BossAnchor';
 import { Coin } from '@/entities/Coin';
 import { Goal } from '@/entities/Goal';
+import { LuminaShard } from '@/entities/LuminaShard';
 import { MovingPlatform } from '@/entities/MovingPlatform';
 import { Npc } from '@/entities/Npc';
+import { WeaponPickup } from '@/entities/WeaponPickup';
+import { Sentinel } from '@/entities/enemies/Sentinel';
 import { Walker } from '@/entities/enemies/Walker';
 
 /**
@@ -47,9 +51,28 @@ registerEntity('npc.keeper', (scene, spec) => {
 
 /* ------------------------------------------------- PARTICIPANT ZONE ___ */
 
-// TODO(workshop): register your NPC here (challenge 1).
-// TODO(workshop): register your enemy here (challenge 2).
-// TODO(workshop): register your collectible here (challenge 6).
+registerEntity('enemy.sentinel', (scene, spec) => new Sentinel(scene, spec.x, spec.y));
+
+registerEntity(
+  'story.shard',
+  (scene, spec) =>
+    new LuminaShard(scene, spec.x, spec.y, {
+      shardIndex: Number(spec.shardIndex ?? 1),
+      title: typeof spec.title === 'string' ? spec.title : undefined,
+    }),
+);
+
+registerEntity(
+  'boss.anchor',
+  (scene, spec) =>
+    new BossAnchor(scene, spec.x, spec.y, {
+      name: typeof spec.name === 'string' ? spec.name : 'Eclipse Warden',
+      arenaMinX: Number(spec.arenaMinX ?? 38),
+      arenaMaxX: Number(spec.arenaMaxX ?? 65),
+    }),
+);
+
+registerEntity('weapon.blaster', (scene, spec) => new WeaponPickup(scene, spec.x, spec.y));
 //
 // One line each. The walkthroughs are in docs/CHALLENGES.md.
 //
