@@ -65,6 +65,8 @@ export interface Theme {
   tileOneway?: string;
 }
 
+export type AiStatus = 'live' | 'offline' | 'pending';
+
 /** Payloads for the global event bus. Add your own events here. */
 export interface GameEvents {
   'coins:changed': { coins: number };
@@ -94,6 +96,8 @@ export interface GameEvents {
     canJump: boolean;
   };
   'vehicle:banner': { name: string };
+  'ai:status': { status: AiStatus };
+  'ai:hint': { text: string; source: 'live' | 'offline' };
 }
 
 /** Result handed to the ResultScene. */

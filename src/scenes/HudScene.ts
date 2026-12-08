@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getAiStatus } from '@/ai/gameAi';
 import { DEPTH, GAME, SCENES } from '@/config/game';
 import { bus } from '@/core/EventBus';
 import { TEX } from '@/core/textures';
@@ -6,6 +7,7 @@ import { getLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
 import { sound } from '@/systems/SoundManager';
 import { TouchControls } from '@/ui/TouchControls';
+import type { AiStatus } from '@/types';
 
 /**
  * Heads-up display, running as a parallel scene above the game.
@@ -26,6 +28,10 @@ export class HudScene extends Phaser.Scene {
   private vehicleBanner!: Phaser.GameObjects.Container;
   private vehicleBannerText!: Phaser.GameObjects.Text;
   private vehicleBannerTimer?: Phaser.Time.TimerEvent;
+  private aiPillBg!: Phaser.GameObjects.Rectangle;
+  private aiPillText!: Phaser.GameObjects.Text;
+  private aiHintText!: Phaser.GameObjects.Text;
+  private aiHintTimer?: Phaser.Time.TimerEvent;
   private muteText!: Phaser.GameObjects.Text;
   private toast!: Phaser.GameObjects.Text;
   private touch?: TouchControls;
@@ -179,9 +185,42 @@ export class HudScene extends Phaser.Scene {
       .setDepth(DEPTH.hud + 2)
       .setAlpha(0);
 
+    this.aiHintText = this.add
+      .text(GAME.WIDTH / 2, 124, '', {
+        fontFamily: GAME.FONT,
+        fontSize: '14px',
+        color: '#eaf6ff',
+        backgroundColor: '#090d22eb',
+        padding: { x: 14, y: 8 },
+        align: 'center',
+        wordWrap: { width: 640 },
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1)
+      .setAlpha(0);
+
+    this.aiPillBg = this.add
+      .rectangle(GAME.WIDTH - 12, GAME.HEIGHT - 12, 178, 24, 0x0b1220, 0.85)
+      .setOrigin(1, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud)
+      .setStrokeStyle(1.5, 0xfbbf24, 0.7);
+
+    this.aiPillText = this.add
+      .text(GAME.WIDTH - 20, GAME.HEIGHT - 17, 'AI: OFFLINE · [H] Hint', {
+        fontFamily: GAME.MONO,
+        fontSize: '11px',
+        color: '#fbbf24',
+      })
+      .setOrigin(1, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud + 1);
+
     this.refreshStats();
     this.refreshDash({ ready: true, dashing: false, charge: 1 });
     this.refreshSpeed({ visible: false, speedRatio: 0, minJumpRatio: 0, canJump: false });
+    this.refreshAiStatus(getAiStatus());
     this.refreshMute(sound.muted);
 
     this.unsubscribers.push(
@@ -191,6 +230,8 @@ export class HudScene extends Phaser.Scene {
       bus.on('dash:changed', (state) => this.refreshDash(state)),
       bus.on('vehicle:speed', (state) => this.refreshSpeed(state)),
       bus.on('vehicle:banner', ({ name }) => this.showVehicleBanner(name)),
+      bus.on('ai:status', ({ status }) => this.refreshAiStatus(status)),
+      bus.on('ai:hint', ({ text, source }) => this.showAiHint(text, source)),
       bus.on('audio:muted', ({ muted }) => this.refreshMute(muted)),
       bus.on('toast', ({ text }) => this.showToast(text)),
     );
@@ -279,6 +320,41 @@ export class HudScene extends Phaser.Scene {
             duration: 360,
             ease: 'Cubic.easeIn',
           });
+        });
+      },
+    });
+  }
+
+  private refreshAiStatus(status: AiStatus): void {
+    if (status === 'live') {
+      this.aiPillText.setText('AI: LIVE · [H] Hint').setColor('#7ef2d0');
+      this.aiPillBg.setStrokeStyle(1.5, 0x53f3ff, 0.85);
+    } else if (status === 'pending') {
+      this.aiPillText.setText('AI: SYNC... · [H] Hint').setColor('#cbd5e1');
+      this.aiPillBg.setStrokeStyle(1.5, 0x94a3b8, 0.65);
+    } else {
+      this.aiPillText.setText('AI: OFFLINE · [H] Hint').setColor('#fbbf24');
+      this.aiPillBg.setStrokeStyle(1.5, 0xfbbf24, 0.7);
+    }
+  }
+
+  private showAiHint(text: string, source: 'live' | 'offline'): void {
+    this.tweens.killTweensOf(this.aiHintText);
+    this.aiHintTimer?.remove(false);
+
+    const prefix = source === 'live' ? 'AI COACH: ' : 'TIP: ';
+    this.aiHintText
+      .setText(`${prefix}${text}`)
+      .setColor(source === 'live' ? '#7ef2d0' : '#ffe9a8')
+      .setAlpha(0);
+
+    this.tweens.add({
+      targets: this.aiHintText,
+      alpha: 1,
+      duration: 180,
+      onComplete: () => {
+        this.aiHintTimer = this.time.delayedCall(6000, () => {
+          this.tweens.add({ targets: this.aiHintText, alpha: 0, duration: 350 });
         });
       },
     });

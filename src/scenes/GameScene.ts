@@ -5,6 +5,14 @@ import { resolveTheme } from '@/config/theme';
 import { createBackground } from '@/core/background';
 import { bus } from '@/core/EventBus';
 import { TEX } from '@/core/textures';
+import {
+  buildFallbackNpcLines,
+  buildLevelContext,
+  generateAdaptiveHint,
+  generateNpcLines,
+  getAiStatus,
+  type LevelTelemetry,
+} from '@/ai/gameAi';
 import { createPlayer } from '@/content/player';
 import type { Coin } from '@/entities/Coin';
 import type { Enemy } from '@/entities/Enemy';
@@ -64,6 +72,10 @@ export class GameScene extends Phaser.Scene {
   private hitstopRemainingMs = 0;
   /** Timestamp (scene time ms) until which one-way platform collision is disabled. */
   private dropThroughUntil = 0;
+  private totalLevelCoins = 0;
+  private hintInFlight = false;
+  private lastHintAt = 0;
+  private autoHintTriggeredForDeath = -1;
   private busUnsubs: Array<() => void> = [];
 
   constructor() {
@@ -86,6 +98,9 @@ export class GameScene extends Phaser.Scene {
     this.activeCar = null;
     this.hitstopRemainingMs = 0;
     this.dropThroughUntil = 0;
+    this.hintInFlight = false;
+    this.lastHintAt = 0;
+    this.totalLevelCoins = (def.objects ?? []).filter((o) => o.type === 'coin').length;
     this.physics.world?.resume();
     gameState.startLevel(def.id);
     input.clearTransient();
@@ -127,9 +142,18 @@ export class GameScene extends Phaser.Scene {
       score: gameState.score,
     });
     bus.emit('vehicle:speed', { visible: false, speedRatio: 0, minJumpRatio: 0, canJump: false });
+    bus.emit('ai:status', { status: getAiStatus() });
 
     this.bindKeys();
     sound.startLevelMusic(def.id, false);
+    this.hydrateNpcsWithAi();
+
+    if (gameState.deathsOnLevel >= 2 && this.autoHintTriggeredForDeath !== gameState.deathsOnLevel) {
+      this.autoHintTriggeredForDeath = gameState.deathsOnLevel;
+      this.time.delayedCall(650, () => {
+        if (!this.finished && !this.dying) void this.requestAdaptiveHint(false);
+      });
+    }
 
     this.busUnsubs.push(
       bus.on('player:jumped', ({ x, y }) => this.dustBurst(x, y, 5)),
@@ -311,6 +335,9 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-M', () => {
       sound.toggleMute();
     });
+    this.input.keyboard?.on('keydown-H', () => {
+      void this.requestAdaptiveHint(true);
+    });
     this.input.keyboard?.on('keydown-BACKTICK', () => {
       if (!this.tuning) this.tuning = new TuningPanel(this);
       this.tuning.toggle();
@@ -355,11 +382,7 @@ export class GameScene extends Phaser.Scene {
     this.burst(player.x, player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
     this.resetAllCars();
-    if (!gameState.loseLife()) {
-      this.gameOver();
-    } else {
-      this.triggerHitstop(50);
-    }
+    this.onPlayerDamaged(gameState.loseLife());
   }
 
   private handleHazard(hazardX: number): void {
@@ -369,11 +392,7 @@ export class GameScene extends Phaser.Scene {
     this.burst(this.player.x, this.player.y, 0xff6b6b, 8);
     this.cameras.main.shake(110, 0.006);
     this.resetAllCars();
-    if (!gameState.loseLife()) {
-      this.gameOver();
-    } else {
-      this.triggerHitstop(50);
-    }
+    this.onPlayerDamaged(gameState.loseLife());
   }
 
   private handleVehicleTouch(car: VehicleCar): void {
@@ -482,11 +501,7 @@ export class GameScene extends Phaser.Scene {
     sound.hurt();
     this.burst(hitX, hitY, 0xff6b6b, 10);
     this.cameras.main.shake(120, 0.007);
-    if (!gameState.loseLife()) {
-      this.gameOver();
-    } else {
-      this.triggerHitstop(50);
-    }
+    this.onPlayerDamaged(gameState.loseLife());
   }
 
   private handleVehicleSpring(car: VehicleCar, spring: Spring): void {
@@ -543,6 +558,7 @@ export class GameScene extends Phaser.Scene {
 
     this.player.kill();
     sound.hurt();
+    gameState.recordDeath();
     const alive = gameState.loseLife();
     this.cameras.main.shake(140, 0.009);
 
@@ -692,6 +708,69 @@ export class GameScene extends Phaser.Scene {
   }
 
   /* ------------------------------------------------------------ effects */
+
+  /* ------------------------------------------------------------ AI hooks */
+
+  private currentTelemetry(): LevelTelemetry {
+    const abilities = ['Jump', 'Phase Dash (Shift/X)'];
+    if (this.groups.vehicles.getLength() > 0) abilities.push('Gulistan er Roadstar (E)');
+    return {
+      deathsOnLevel: gameState.deathsOnLevel,
+      coinsCollected: gameState.levelCoins,
+      totalCoins: this.totalLevelCoins,
+      activeAbilities: abilities,
+    };
+  }
+
+  private hydrateNpcsWithAi(): void {
+    const npcs = this.groups.npcs.getChildren() as Npc[];
+    if (npcs.length === 0) return;
+
+    const telemetry = this.currentTelemetry();
+    const ctx = buildLevelContext(this.levelDef, telemetry);
+
+    for (const npc of npcs) {
+      const authored = npc.getLines();
+      const seeded = buildFallbackNpcLines(npc.npcName, ctx, telemetry, authored);
+      if (seeded.length > 0) npc.setLines(seeded);
+
+      void generateNpcLines(npc.npcName, this.levelDef, telemetry, authored).then(({ lines }) => {
+        if (npc.active && this.scene.isActive()) {
+          npc.setLines(lines);
+        }
+      });
+    }
+  }
+
+  private async requestAdaptiveHint(manual: boolean): Promise<void> {
+    if (this.finished || this.dying || this.hintInFlight) return;
+    const now = this.time.now;
+    if (manual && now - this.lastHintAt < 2500) return;
+
+    this.hintInFlight = true;
+    this.lastHintAt = now;
+    try {
+      const { hint, source } = await generateAdaptiveHint(this.levelDef, this.currentTelemetry());
+      if (this.scene.isActive() && !this.finished) {
+        bus.emit('ai:hint', { text: hint, source });
+      }
+    } finally {
+      this.hintInFlight = false;
+    }
+  }
+
+  private onPlayerDamaged(alive: boolean): void {
+    const deaths = gameState.recordDeath();
+    if (!alive) {
+      this.gameOver();
+      return;
+    }
+    this.triggerHitstop(50);
+    if (deaths >= 2 && this.autoHintTriggeredForDeath !== deaths) {
+      this.autoHintTriggeredForDeath = deaths;
+      void this.requestAdaptiveHint(false);
+    }
+  }
 
   private triggerHitstop(durationMs: number): void {
     if (this.finished || this.dying || !this.physics.world) return;

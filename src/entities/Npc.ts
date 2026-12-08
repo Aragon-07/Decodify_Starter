@@ -53,6 +53,10 @@ export class Npc extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
+  getLines(): string[] {
+    return [...this.lines];
+  }
+
   /**
    * Replace the dialogue and restart at the first line.
    *

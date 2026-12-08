@@ -15,6 +15,8 @@ class GameState {
   levelCoins = 0;
   /** Score snapshot at the start of the current level, used for rollback on death/restart. */
   levelStartScore = 0;
+  /** Number of deaths/hits accumulated on the current level across retries. */
+  deathsOnLevel = 0;
   currentLevelId = '';
 
   startRun(levelId: string): void {
@@ -22,14 +24,23 @@ class GameState {
     this.coins = 0;
     this.score = 0;
     this.levelStartScore = 0;
+    this.deathsOnLevel = 0;
     this.startLevel(levelId);
   }
 
   /** Entering a new level keeps lives/score, resets per-level counters. */
   startLevel(levelId: string): void {
+    if (this.currentLevelId !== levelId) {
+      this.deathsOnLevel = 0;
+    }
     this.currentLevelId = levelId;
     this.levelCoins = 0;
     this.levelStartScore = this.score;
+  }
+
+  recordDeath(): number {
+    this.deathsOnLevel += 1;
+    return this.deathsOnLevel;
   }
 
   /** Roll back score and coins gained in the current level attempt. */
@@ -73,6 +84,7 @@ class GameState {
     this.score = 0;
     this.levelCoins = 0;
     this.levelStartScore = 0;
+    this.deathsOnLevel = 0;
     this.currentLevelId = '';
   }
 }
