@@ -23,7 +23,7 @@ import type { Npc } from '@/entities/Npc';
 import type { Player } from '@/entities/Player';
 import { PlayerBullet } from '@/entities/PlayerBullet';
 import type { Spring } from '@/entities/Spring';
-import type { VehicleCar } from '@/entities/VehicleCar';
+import { VehicleCar } from '@/entities/VehicleCar';
 import { WeaponPickup } from '@/entities/WeaponPickup';
 import { EclipseWarden } from '@/entities/enemies/EclipseWarden';
 import { getLevel, nextLevel } from '@/levels/worlds';
@@ -385,8 +385,9 @@ export class GameScene extends Phaser.Scene {
       this.physics.add.overlap(this.player, this.level.goal, () => {
         this.completeLevel();
       });
-      this.physics.add.overlap(this.groups.vehicles, this.level.goal, (v) => {
-        if ((v as VehicleCar).mounted) this.completeLevel();
+      this.physics.add.overlap(this.groups.vehicles, this.level.goal, (objA, objB) => {
+        const car = objA instanceof VehicleCar ? objA : (objB as VehicleCar);
+        if (car?.mounted) this.completeLevel();
       });
     }
 
