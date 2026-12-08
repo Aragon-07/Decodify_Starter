@@ -23,19 +23,51 @@ The game must remain named **Decodify** across the title screen, browser tab (`i
 
 | Action | Keys |
 | :--- | :--- |
-| Move | `A` / `D` or Left / Right |
-| Jump | `Space`, `W`, `Z`, or Up |
+| Move | `A` / `D` or `←` / `→` |
+| Jump | `Space`, `W`, `Z`, or `↑` |
+| Drop through one-way platform | `S` or `↓` |
 | Phase Dash | `Shift` or `X` |
 | Board / exit vehicle | `E` (or touch parked car) |
+| Fire Star Blaster (when equipped) | `F`, `J`, `C`, `Enter`, or Mouse Click |
 | Ask AI tactical hint | `H` |
-| Mute / unmute SFX | `M` |
+| Mute / unmute audio & SFX | `M` |
 | Pause | `Esc` or `P` |
 | Restart level | `R` |
+| Quick-play level (Level Select) | `1`–`9` |
 | Unlock all levels (Level Select) | `U` |
-| Tuning panel | `~` (backtick) |
-| Erase saved progress | `R` twice on the title screen |
+| Live physics tuning panel | `` ` `` / `~` (backtick) |
+| Erase saved progress | `R` twice (or button) on Title screen |
 
-Touch devices get on-screen controls automatically. The base game ships silent on purpose; adding sound and music is [Challenge 11](docs/CHALLENGES.md#challenge-11--give-it-a-voice).
+Touch devices get on-screen controls automatically. All sound effects and Level 3 music are synthesized at runtime using the Web Audio API (no external audio files required).
+
+## What We Built
+
+### Levels & Visual Themes
+
+| Level | Name | Theme | Highlights |
+| :--- | :--- | :--- | :--- |
+| **1-1** | First Steps | `meadow` | Intro platforming, coin jump arcs, patrolling walkers, springs, and spike hazards |
+| **1-2** | The Toolkit | `dusk` | Keeper NPC dialogue, moving platforms, one-way ledges, and chained spring arcs |
+| **1-3** | Neon Overpass | `neon` | Custom cyber-twilight parallax skyline, roadside NPC **Chacha**, and the drivable **Gulistan er Roadstar** |
+| **1-4** | Eclipse Sanctum | `eclipse` | 4-guard sanctum barrier, **Star Blaster** weapon pickup, **Eclipse Warden** boss arena, and **Lumina Shards** |
+
+### Custom Mechanics & Entities
+
+- **Phase Dash (`src/utils/dash.ts`, `src/entities/Player.ts`)**: Press `Shift` or `X` for a gravity-suspended horizontal burst with neon cyan afterimages, 1 mid-air charge refreshed on landing, and a live `DASH` HUD bar.
+- **Drivable Cyber-Car — *Gulistan er Roadstar* (`src/entities/VehicleCar.ts`, `src/utils/vehicle.ts`)**: Touch to board (or press `E` to exit/re-board). Features rotating spoked wheels, a live HUD `SPEED` bar with a minimum-speed threshold for jumping and plowing head-on through enemies, billowing underside smoke, high-speed 360° flip jumps, and quirky Level 3 chiptune music + cartoon SFX.
+- **Final Boss & Combat (`src/entities/enemies/EclipseWarden.ts`, `Sentinel.ts`, `WeaponPickup.ts`, `PlayerBullet.ts`, `BossProjectile.ts`, `LuminaShard.ts`)**: Defeat the 4 sanctum guards in `1-4` to unseal the **Star Blaster**, then battle the multi-phase **Eclipse Warden** (tracked on a HUD boss health bar) and collect the **Lumina Shards**.
+- **Physics, Collision & UX Fixes (`src/utils/physics.ts`, `src/systems/GameState.ts`, `src/systems/SaveManager.ts`)**: Smooth moving-platform rider carry, previous-frame stomp detection, left world boundary clamping, one-way platform drop-through (`S`/`↓`), score rollback on death/restart (`levelStartScore`), persistent `CLEARED ✓` completion tracking, hitstop + camera shake + particle bursts, and full arrow-key + `1`–`9` menu navigation.
+
+### AI Integration (Track E) & Offline Fallback
+
+- **Self-Adapting AI Service (`src/ai/gameAi.ts`)**: Reads the active level's map, legend, objects (enemies, springs, spikes, moving platforms, `vehicle.car`, `boss.anchor`, `weapon.blaster`, `story.shard`), and live telemetry (`deathsOnLevel`, coins, active abilities).
+- **Dynamic NPC Dialogue & Tactical Hints**: Seeds NPCs immediately with offline lines, then asynchronously swaps in live lines via `Npc.setLines()`. Press `H` anytime for a tactical hint (`<= 140` chars), or receive an automatic hint after 2+ hits/deaths on the same level.
+- **Guaranteed Offline Fallback & Status Pill**: The HUD displays `AI: LIVE · [H] Hint` when connected to an OpenAI-compatible `/v1` endpoint (configured via `.env.local`, zero hardcoded keys) and automatically falls back to `AI: OFFLINE · [H] Hint` with deterministic, level-tailored NPC dialogue and coaching tips whenever no LLM server is running or a request fails/times out.
+
+### Asset & Audio Credits
+
+- **Visuals**: 100% procedural Phaser 3 Canvas textures and parallax backgrounds (`src/core/textures.ts`, `src/core/background.ts`) — tiles, hero/enemy spritesheets, neon cyber-overpass skyline, Gulistan er Roadstar car & wheels, smoke particles, boss/sentinel sprites, and Star Blaster projectiles.
+- **Audio**: 100% pure Web Audio API synthesizer (`src/systems/SoundManager.ts`) — retro SFX (`jump`, `land`, `dash`, `coin`, `stomp`, `spring`, `hurt`, `goal`, `carBoard`, `carJump`, `carLand`, `carFlip`, `weaponPickup`, `laserFire`, `bossDefeat`, `gemCollect`) and Level 3's dynamic chiptune loop, with `M` mute persistence.
 
 ## Hackathon rules and judging
 
@@ -58,7 +90,7 @@ A strong non-AI game competes at full 100% weight. If you add AI, the game must 
 
 ## What is in the box
 
-- **1-1 "First Steps"** and **1-2 "The Toolkit"**, plus `_template.json` for new levels.
+- **1-1 "First Steps"**, **1-2 "The Toolkit"**, **1-3 "Neon Overpass"**, and **1-4 "Eclipse Sanctum"**, plus `_template.json` for new levels.
 - **Procedural canvas art** in `src/core/textures.ts`, plus ready-to-load PNG examples in `public/assets/`.
 - **Live tuning panel** (`~`) to adjust gravity, jump height, and acceleration during play.
 - **Level validator** (`npm run validate`) checking ragged maps, unknown legend characters, spawns inside walls, and missing goals.
