@@ -175,7 +175,10 @@ export class ResultScene extends Phaser.Scene {
       );
     }
 
-    this.buttons.forEach((btn, i) => btn.on('pointerover', () => this.select(i)));
+    this.buttons.forEach((btn, i) => {
+      btn.setDepth(DEPTH.overlay).setAlpha(1);
+      btn.on('pointerover', () => this.select(i));
+    });
     this.select(0);
 
     this.add
