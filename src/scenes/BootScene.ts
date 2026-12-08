@@ -7,6 +7,8 @@ import { createBackground } from '@/core/background';
 import { createGameTextures } from '@/core/textures';
 import { PLAYER_SPEC } from '@/content/player';
 import { save } from '@/systems/SaveManager';
+import { Button } from '@/ui/Button';
+import { wrapMenuIndex } from '@/utils/menu';
 
 /**
  * Boot: build the generated art and restore tuning, then move on.
@@ -75,19 +77,27 @@ export class PreloadScene extends Phaser.Scene {
 export class TitleScene extends Phaser.Scene {
   private resetArmed = false;
   private footer!: Phaser.GameObjects.Text;
+  private buttons: Button[] = [];
+  private actions: Array<() => void> = [];
+  private selected = 0;
 
   constructor() {
     super(SCENES.TITLE);
   }
 
   create(): void {
+    this.buttons = [];
+    this.actions = [];
+    this.selected = 0;
+    this.resetArmed = false;
+
     const theme = resolveTheme('meadow');
     createBackground(this, theme, GAME.WIDTH);
 
     const centerX = GAME.WIDTH / 2;
 
     this.add
-      .text(centerX, 150, 'DECODIFY', {
+      .text(centerX, 134, 'DECODIFY', {
         fontFamily: GAME.FONT,
         fontSize: '72px',
         fontStyle: 'bold',
@@ -99,58 +109,80 @@ export class TitleScene extends Phaser.Scene {
       .setShadow(0, 6, '#00000055', 12);
 
     this.add
-      .text(centerX, 214, 'a platformer starter kit', {
+      .text(centerX, 196, 'a platformer starter kit', {
         fontFamily: GAME.FONT,
         fontSize: '20px',
         color: '#eaf3ff',
       })
       .setOrigin(0.5);
 
-    const hero = this.add.sprite(centerX, 300, PLAYER_SPEC.texture, 0).setScale(3);
+    const hero = this.add.sprite(centerX, 268, PLAYER_SPEC.texture, 0).setScale(3);
     hero.play('player-run');
     this.tweens.add({
       targets: hero,
-      y: 284,
+      y: 254,
       duration: 420,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
 
-    this.add
-      .text(centerX, 392, 'Press ENTER or tap to play', {
-        fontFamily: GAME.FONT,
-        fontSize: '24px',
-        color: '#ffd166',
-      })
-      .setOrigin(0.5)
-      .setShadow(0, 3, '#00000066', 6);
+    const playBtn = new Button(this, centerX, 344, 'Play', {
+      primary: true,
+      onClick: () => this.play(),
+    });
+    const resetBtn = new Button(this, centerX, 402, 'Reset Progress', {
+      onClick: () => this.resetProgress(),
+    });
+
+    this.buttons = [playBtn, resetBtn];
+    this.actions = [() => this.play(), () => this.resetProgress()];
+    this.buttons.forEach((btn, i) => {
+      btn.on('pointerover', () => this.select(i));
+    });
+    this.select(0);
 
     this.add
       .text(
         centerX,
-        444,
-        'A / D or ← →   move        SPACE   jump        ESC   pause        ~   tuning',
+        462,
+        'A / D or ← →  move    SPACE  jump    SHIFT / X  dash    M  mute    ~  tuning',
         {
           fontFamily: GAME.MONO,
-          fontSize: '13px',
+          fontSize: '12px',
           color: '#dbe7ff',
         },
       )
       .setOrigin(0.5);
 
     this.footer = this.add
-      .text(centerX, GAME.HEIGHT - 28, 'Workshop build 0.1   ·   R resets saved progress', {
+      .text(centerX, GAME.HEIGHT - 24, '↑ ↓ ← →  select   ·   ENTER  confirm   ·   R  reset progress', {
         fontFamily: GAME.MONO,
         fontSize: '12px',
         color: '#c9d6e8',
       })
       .setOrigin(0.5);
 
-    this.input.keyboard?.on('keydown-ENTER', () => this.play());
-    this.input.keyboard?.on('keydown-SPACE', () => this.play());
-    this.input.once('pointerdown', () => this.play());
+    this.input.keyboard?.on('keydown-UP', () => this.move(-1));
+    this.input.keyboard?.on('keydown-DOWN', () => this.move(1));
+    this.input.keyboard?.on('keydown-LEFT', () => this.move(-1));
+    this.input.keyboard?.on('keydown-RIGHT', () => this.move(1));
+    this.input.keyboard?.on('keydown-ENTER', () => this.activateSelected());
+    this.input.keyboard?.on('keydown-SPACE', () => this.activateSelected());
     this.input.keyboard?.on('keydown-R', () => this.resetProgress());
+  }
+
+  private select(index: number): void {
+    this.selected = wrapMenuIndex(index, 0, this.buttons.length);
+    this.buttons.forEach((btn, i) => btn.setSelected(i === this.selected));
+  }
+
+  private move(delta: number): void {
+    this.select(wrapMenuIndex(this.selected, delta, this.buttons.length));
+  }
+
+  private activateSelected(): void {
+    this.actions[this.selected]?.();
   }
 
   private play(): void {
@@ -160,10 +192,12 @@ export class TitleScene extends Phaser.Scene {
   private resetProgress(): void {
     if (!this.resetArmed) {
       this.resetArmed = true;
-      this.footer.setText('Press R again to erase saved progress').setColor('#ffb4b4');
+      this.footer.setText('Press R or confirm again to erase saved progress').setColor('#ffb4b4');
       this.time.delayedCall(2500, () => {
         this.resetArmed = false;
-        this.footer.setText('Workshop build 0.1   ·   R resets saved progress').setColor('#c9d6e8');
+        this.footer
+          .setText('↑ ↓ ← →  select   ·   ENTER  confirm   ·   R  reset progress')
+          .setColor('#c9d6e8');
       });
       return;
     }

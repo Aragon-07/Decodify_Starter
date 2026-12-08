@@ -18,6 +18,12 @@ export class Goal extends Phaser.Physics.Arcade.Image {
     scene.add.existing(this);
     scene.physics.add.existing(this, true);
 
+    // Generous trigger zone across the full flag width and upward jump clearance.
+    const hitW = Math.max(48, this.width + 16);
+    const hitH = Math.max(88, this.height + 56);
+    this.body.setSize(hitW, hitH);
+    this.body.setOffset((this.width - hitW) / 2, this.height - hitH);
+
     scene.tweens.add({
       targets: this,
       scaleX: 1.04,

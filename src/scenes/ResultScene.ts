@@ -5,11 +5,15 @@ import { getLevel, nextLevel } from '@/levels/worlds';
 import { gameState } from '@/systems/GameState';
 import { save } from '@/systems/SaveManager';
 import { Button } from '@/ui/Button';
+import { wrapMenuIndex } from '@/utils/menu';
 import type { RunResult } from '@/types';
 
 /** End-of-level / game-over screen. */
 export class ResultScene extends Phaser.Scene {
   private result!: RunResult;
+  private buttons: Button[] = [];
+  private actions: Array<() => void> = [];
+  private selected = 0;
 
   constructor() {
     super(SCENES.RESULT);
@@ -83,38 +87,64 @@ export class ResultScene extends Phaser.Scene {
         .setDepth(DEPTH.overlay);
     }
 
+    this.buttons = [];
+    this.actions = [];
+    this.selected = 0;
+
     if (complete && next) {
-      new Button(this, GAME.WIDTH / 2, 392, `Next: ${next.name}`, {
-        primary: true,
-        onClick: () => this.startNext(next.id),
-      });
-      new Button(this, GAME.WIDTH / 2, 452, 'Retry this level', { onClick: () => this.retry() });
+      this.buttons.push(
+        new Button(this, GAME.WIDTH / 2, 392, `Next: ${next.name}`, {
+          primary: true,
+          onClick: () => this.startNext(next.id),
+        }),
+        new Button(this, GAME.WIDTH / 2, 452, 'Retry this level', { onClick: () => this.retry() }),
+      );
+      this.actions.push(
+        () => this.startNext(next.id),
+        () => this.retry(),
+      );
     } else {
-      new Button(this, GAME.WIDTH / 2, 392, complete ? 'Back to level select' : 'Try again', {
-        primary: !complete,
-        onClick: () => (complete ? this.toSelect() : this.retry()),
-      });
-      new Button(this, GAME.WIDTH / 2, 452, 'Level select', { onClick: () => this.toSelect() });
+      const primaryAction = () => (complete ? this.toSelect() : this.retry());
+      this.buttons.push(
+        new Button(this, GAME.WIDTH / 2, 392, complete ? 'Back to level select' : 'Try again', {
+          primary: !complete,
+          onClick: primaryAction,
+        }),
+        new Button(this, GAME.WIDTH / 2, 452, 'Level select', { onClick: () => this.toSelect() }),
+      );
+      this.actions.push(primaryAction, () => this.toSelect());
     }
+
+    this.buttons.forEach((btn, i) => btn.on('pointerover', () => this.select(i)));
+    this.select(0);
 
     this.add
       .text(
         GAME.WIDTH / 2,
         GAME.HEIGHT - 26,
-        complete && next
-          ? 'ENTER  next      R  retry      ESC  level select'
-          : 'ENTER / ESC  level select      R  retry',
+        '↑ ↓ ← →  select      ENTER  confirm      R  retry      ESC  level select',
         { fontFamily: GAME.MONO, fontSize: '12px', color: '#c9d6e8' },
       )
       .setOrigin(0.5)
       .setDepth(DEPTH.overlay);
 
-    this.input.keyboard?.on('keydown-ENTER', () => {
-      if (complete && next) this.startNext(next.id);
-      else this.toSelect();
-    });
+    this.input.keyboard?.on('keydown-UP', () => this.move(-1));
+    this.input.keyboard?.on('keydown-DOWN', () => this.move(1));
+    this.input.keyboard?.on('keydown-LEFT', () => this.move(-1));
+    this.input.keyboard?.on('keydown-RIGHT', () => this.move(1));
+    this.input.keyboard?.on('keydown-ENTER', () => this.actions[this.selected]?.());
+    this.input.keyboard?.on('keydown-SPACE', () => this.actions[this.selected]?.());
     this.input.keyboard?.on('keydown-ESC', () => this.toSelect());
     this.input.keyboard?.on('keydown-R', () => this.retry());
+  }
+
+  private select(index: number): void {
+    this.selected = wrapMenuIndex(index, 0, this.buttons.length);
+    this.buttons.forEach((btn, i) => btn.setSelected(i === this.selected));
+  }
+
+  private move(delta: number): void {
+    this.select(wrapMenuIndex(this.selected, delta, this.buttons.length));
   }
 
   private startNext(levelId: string): void {

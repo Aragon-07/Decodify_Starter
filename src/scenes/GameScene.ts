@@ -57,6 +57,8 @@ export class GameScene extends Phaser.Scene {
   private ridingPlatform: MovingPlatform | null = null;
   /** Remaining hitstop duration in ms while physics is briefly paused. */
   private hitstopRemainingMs = 0;
+  /** Timestamp (scene time ms) until which one-way platform collision is disabled. */
+  private dropThroughUntil = 0;
   private busUnsubs: Array<() => void> = [];
 
   constructor() {
@@ -77,6 +79,7 @@ export class GameScene extends Phaser.Scene {
     this.platformPrev.clear();
     this.ridingPlatform = null;
     this.hitstopRemainingMs = 0;
+    this.dropThroughUntil = 0;
     this.physics.world?.resume();
     gameState.startLevel(def.id);
     input.clearTransient();
@@ -152,10 +155,20 @@ export class GameScene extends Phaser.Scene {
       this.physics.world?.resume();
     }
 
+    if (input.down && this.player.body.blocked.down) {
+      this.dropThroughUntil = time + 180;
+    }
+
     // Carry platform riders before player.update so downward platforms keep
     // grounded state, coyote time, and run/idle animation stable.
     this.carryRiders();
     this.player.update(time, delta);
+
+    if (this.player.body.left < 0) {
+      this.player.x += -this.player.body.left;
+      this.player.body.x = 0;
+      if (this.player.body.velocity.x < 0) this.player.body.setVelocityX(0);
+    }
 
     if (this.player.y > this.level.heightPx + 120) this.killPlayer();
   }
@@ -172,7 +185,12 @@ export class GameScene extends Phaser.Scene {
 
   private setupCollisions(): void {
     this.physics.add.collider(this.player, this.level.solids);
-    this.physics.add.collider(this.player, this.level.oneways);
+    this.physics.add.collider(
+      this.player,
+      this.level.oneways,
+      undefined,
+      () => this.time.now >= this.dropThroughUntil,
+    );
     this.physics.add.collider(this.player, this.groups.platforms);
 
     this.physics.add.collider(this.groups.enemies, this.level.solids);
@@ -188,9 +206,20 @@ export class GameScene extends Phaser.Scene {
       this.handleEnemy(object as Enemy);
     });
 
-    this.physics.add.overlap(this.player, this.groups.hazards, () => {
-      this.killPlayer();
+    this.physics.add.overlap(this.player, this.groups.hazards, (_p, object) => {
+      const sprite = object as { x?: number };
+      this.handleHazard(sprite.x ?? this.player.x);
     });
+
+    this.physics.add.collider(
+      this.player,
+      this.groups.springs,
+      undefined,
+      (_p, object) => {
+        const spring = object as Spring;
+        return this.player.body.velocity.y >= 0 && this.player.body.bottom <= spring.body.top + 12;
+      },
+    );
 
     this.physics.add.overlap(this.player, this.groups.springs, (_p, object) => {
       this.handleSpring(object as Spring);
@@ -211,7 +240,10 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ESC', () => this.pauseGame());
     this.input.keyboard?.on('keydown-P', () => this.pauseGame());
     this.input.keyboard?.on('keydown-R', () => {
-      if (!this.finished) this.scene.restart({ levelId: this.levelDef.id });
+      if (!this.finished) {
+        gameState.rollbackLevel();
+        this.scene.restart({ levelId: this.levelDef.id });
+      }
     });
     this.input.keyboard?.on('keydown-M', () => {
       sound.toggleMute();
@@ -266,12 +298,27 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private handleHazard(hazardX: number): void {
+    if (this.dying || this.finished) return;
+    if (!this.player.hurt(hazardX, this.time.now)) return;
+    sound.hurt();
+    this.burst(this.player.x, this.player.y, 0xff6b6b, 8);
+    this.cameras.main.shake(110, 0.006);
+    if (!gameState.loseLife()) {
+      this.gameOver();
+    } else {
+      this.triggerHitstop(50);
+    }
+  }
+
   private handleSpring(spring: Spring): void {
     const player = this.player;
     // Only launch when not already travelling upward: avoids re-triggering.
     if (player.body.velocity.y < -50 || !spring.canTrigger()) return;
+    if (TUNING.springVelocity <= 0) return;
     spring.trigger();
-    player.springBounce();
+    const boost = input.jumpHeld ? TUNING.springVelocity * 1.18 : TUNING.springVelocity;
+    player.springBounce(boost);
     sound.spring();
     this.burst(spring.x, spring.y - 8, 0xff8ba5, 7);
   }
@@ -282,6 +329,7 @@ export class GameScene extends Phaser.Scene {
     if (this.dying || this.finished) return;
     this.dying = true;
     this.hitstopRemainingMs = 0;
+    this.dropThroughUntil = 0;
     this.physics.world?.resume();
 
     this.player.kill();
@@ -290,20 +338,32 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(140, 0.009);
 
     this.time.delayedCall(780, () => {
-      if (alive) this.scene.restart({ levelId: this.levelDef.id });
-      else this.gameOver();
+      if (alive) {
+        gameState.rollbackLevel();
+        this.scene.restart({ levelId: this.levelDef.id });
+      } else {
+        this.gameOver();
+      }
     });
   }
 
   private gameOver(): void {
     if (this.finished) return;
-    this.time.delayedCall(120, () => this.finishRun('gameover'));
+    this.finished = true;
+    this.dying = true;
+    this.hitstopRemainingMs = 0;
+    this.physics.world?.resume();
+    this.time.delayedCall(260, () => {
+      gameState.restartAfterGameOver();
+      this.scene.restart({ levelId: this.levelDef.id });
+    });
   }
 
   private completeLevel(): void {
     if (this.finished || this.dying) return;
     this.finished = true;
     this.hitstopRemainingMs = 0;
+    this.dropThroughUntil = 0;
     this.physics.world?.resume();
     sound.goal();
 

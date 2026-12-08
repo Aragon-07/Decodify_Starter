@@ -217,8 +217,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return false;
   }
 
-  springBounce(): void {
-    this.body.setVelocityY(-TUNING.springVelocity);
+  springBounce(strength = TUNING.springVelocity): void {
+    this.body.setVelocityY(-strength);
     this.jumpCutDone = false;
   }
 

@@ -13,12 +13,15 @@ class GameState {
   score = 0;
   /** Coins collected in the current level (saved as the level best). */
   levelCoins = 0;
+  /** Score snapshot at the start of the current level, used for rollback on death/restart. */
+  levelStartScore = 0;
   currentLevelId = '';
 
   startRun(levelId: string): void {
     this.lives = 3;
     this.coins = 0;
     this.score = 0;
+    this.levelStartScore = 0;
     this.startLevel(levelId);
   }
 
@@ -26,6 +29,23 @@ class GameState {
   startLevel(levelId: string): void {
     this.currentLevelId = levelId;
     this.levelCoins = 0;
+    this.levelStartScore = this.score;
+  }
+
+  /** Roll back score and coins gained in the current level attempt. */
+  rollbackLevel(): void {
+    this.score = this.levelStartScore;
+    this.coins = Math.max(0, this.coins - this.levelCoins);
+    this.levelCoins = 0;
+    bus.emit('score:changed', { score: this.score });
+    bus.emit('coins:changed', { coins: this.coins });
+  }
+
+  /** Restore lives and roll back current-level progress after all lives are lost. */
+  restartAfterGameOver(): void {
+    this.rollbackLevel();
+    this.lives = 3;
+    bus.emit('lives:changed', { lives: this.lives });
   }
 
   addCoin(): void {
@@ -52,6 +72,7 @@ class GameState {
     this.coins = 0;
     this.score = 0;
     this.levelCoins = 0;
+    this.levelStartScore = 0;
     this.currentLevelId = '';
   }
 }

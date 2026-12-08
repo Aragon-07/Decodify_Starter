@@ -5,6 +5,7 @@ import { createBackground } from '@/core/background';
 import { WORLDS, type World } from '@/levels/worlds';
 import { save } from '@/systems/SaveManager';
 import { gameState } from '@/systems/GameState';
+import { digitShortcutToIndex, wrapMenuIndex } from '@/utils/menu';
 import type { LevelDef } from '@/types';
 
 interface Card {
@@ -27,6 +28,9 @@ export class LevelSelectScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.cards = [];
+    this.selected = 0;
+
     const theme = resolveTheme('meadow');
     createBackground(this, theme, GAME.WIDTH);
 
@@ -78,6 +82,8 @@ export class LevelSelectScene extends Phaser.Scene {
 
     this.input.keyboard?.on('keydown-LEFT', () => this.move(-1));
     this.input.keyboard?.on('keydown-RIGHT', () => this.move(1));
+    this.input.keyboard?.on('keydown-UP', () => this.move(-1));
+    this.input.keyboard?.on('keydown-DOWN', () => this.move(1));
     this.input.keyboard?.on('keydown-ENTER', () => this.startSelected());
     this.input.keyboard?.on('keydown-SPACE', () => this.startSelected());
     this.input.keyboard?.on('keydown-U', () => {
@@ -86,13 +92,10 @@ export class LevelSelectScene extends Phaser.Scene {
     });
     this.input.keyboard?.on('keydown-ESC', () => this.scene.start(SCENES.TITLE));
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-      const match = /^Digit([1-9])$/.exec(event.code);
-      if (!match) return;
-      const index = Number(match[1]) - 1;
-      if (index < this.cards.length) {
-        this.select(index);
-        this.startSelected();
-      }
+      const index = digitShortcutToIndex(event.code, this.cards.length);
+      if (index === null) return;
+      this.select(index);
+      this.startSelected();
     });
   }
 
@@ -160,7 +163,7 @@ export class LevelSelectScene extends Phaser.Scene {
 
   private select(index: number): void {
     if (this.cards.length === 0) return;
-    this.selected = (index + this.cards.length) % this.cards.length;
+    this.selected = wrapMenuIndex(index, 0, this.cards.length);
     this.cards.forEach((card, i) => {
       const active = i === this.selected;
       card.frame.setStrokeStyle(active ? 3 : 2, active ? 0xffd166 : 0xffffff, active ? 0.95 : 0.2);

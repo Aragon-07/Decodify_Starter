@@ -34,7 +34,7 @@ export interface PlayerSpec {
 export const PLAYER_SPEC: PlayerSpec = {
   // TODO(workshop): change this to your own spritesheet key (challenge 4).
   texture: 'hero',
-  body: { width: 16, height: 24, offsetX: 8, offsetY: 5 },
+  body: { width: 16, height: 24, offsetX: 8, offsetY: 8 },
   anims: {
     idle: [0],
     run: [1, 2, 3, 4],
