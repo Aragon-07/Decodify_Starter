@@ -28,10 +28,12 @@ class GameState {
     this.startLevel(levelId);
   }
 
-  /** Entering a new level keeps lives/score, resets per-level counters. */
+  /** Entering a new level restores full lives and snapshots score; same-level retries keep lives. */
   startLevel(levelId: string): void {
     if (this.currentLevelId !== levelId) {
       this.deathsOnLevel = 0;
+      this.lives = 3;
+      bus.emit('lives:changed', { lives: this.lives });
     }
     this.currentLevelId = levelId;
     this.levelCoins = 0;
